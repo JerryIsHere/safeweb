@@ -1,14 +1,14 @@
 {
   "name": "safeweb",
-  "version": "2.4.1",
+  "version": "3.0.0",
   "description": "SafeWeb phishing detection application",
   "private": true,
   "scripts": {
-    "start": "./.venv/bin/python run.py",
-    "dev": "./.venv/bin/python run.py",
+    "start": "python run.py",
+    "dev": "python run.py",
     "build": "python scripts/build_pages.py --output-dir _site",
     "test:browser": "node --test tests/browser-model.test.js",
-    "test": "./.venv/bin/python -m pytest -q"
+    "test": "python -m pytest -q"
   },
   "dependencies": {},
   "devDependencies": {}

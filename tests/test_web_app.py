@@ -28,7 +28,7 @@ def test_home_page_renders_model_state() -> None:
     assert b'id="score-value"' not in response.data
     assert b"?v=v3-pipeline" in response.data
     assert b"web-inspection.js?v=v3-pipeline" in response.data
-    assert b"SafeWeb v2.4.1" in response.data
+    assert b"SafeWeb v3.0.0" in response.data
     assert b"safeweb-api-url" not in response.data
     assert b"model-data.js" not in response.data
     assert b"modelLoadFailed" in client.get("/static/script.js").data

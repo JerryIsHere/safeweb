@@ -111,7 +111,7 @@ function loadBrowserModel() {
   applyLanguage(currentLanguage);
   const script = document.createElement("script");
   script.async = true;
-  script.src = new URL("static/model-data.js?v=2.4.1", document.baseURI).href;
+  script.src = new URL("static/model-data.js?v=v3-pipeline", document.baseURI).href;
   modelLoadPromise = new Promise((resolve, reject) => {
     script.addEventListener("load", () => {
       try {
