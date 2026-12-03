@@ -40,6 +40,14 @@ function translation(key, language = currentLanguage) {
   return read(translations[language]) ?? read(translations.en) ?? key;
 }
 
+function translateUrlIdentity(value, language) {
+  const keys = {
+    "Custom domain": "customDomain",
+    "No known brand signature": "noKnownBrandSignature",
+  };
+  return keys[value] ? translation(keys[value], language) : value;
+}
+
 function setTranslatedAttributes(element, declarations, language) {
   declarations.split(";").forEach((declaration) => {
     const [attribute, key] = declaration.split(":").map((part) => part.trim());
@@ -201,8 +209,18 @@ function translateExplanation(explanation, language) {
     "The URL is unusually long, a signal considered by the model.": "signalLong",
     "The hostname contains several subdomain levels.": "signalSubdomains",
     "The hostname is an IP address rather than a domain name.": "signalIp",
+    "The URL contains many non-alphanumeric characters.": "signalSpecial",
     "The URL has relatively high character entropy.": "signalEntropy",
     "No configured URL signals stood out; this is not proof of safety.": "signalNone",
+    "No strong URL-only signals were detected.": "signalNone",
+    "URL contains user info or authentication-style syntax.": "reasonUrlUserInfo",
+    "URL includes percent-encoded content.": "reasonUrlPercentEncoded",
+    "Risk indicators support a silent calibration prior.": "reasonSilentPrior",
+    "URL and AI risk indicators support a phishing calibration prior.": "reasonPhishingPrior",
+    "No brand impersonation or asset-theft behavior detected.": "verdictNoBrandRisk",
+    "No brand impersonation or asset-theft behavior was detected; high entropy or URL length alone does not establish phishing.": "reasonNoBrandRisk",
+    "The URL has no confirmed brand impersonation or asset-theft behavior.": "reasonNoAssetTheftRisk",
+    "No configured URL asset-theft risk signals were detected.": "verdictNoAssetTheftRisk",
   };
 
   if (typeof explanation === "string") {
@@ -221,6 +239,13 @@ function translateExplanation(explanation, language) {
     }
     if (explanation === "Official Vietnamese government domain (.gov.vn) recognized.") {
       return translation("signalGovVnOfficial", language);
+    }
+    if (explanation === "Official Vietnamese government domain (.gov.vn) has high trust; the URL structure shows no brand impersonation or asset-theft behavior.") {
+      return translation("reasonGovernmentTrusted", language);
+    }
+    if (explanation === "The official domain has high trust; the URL structure shows no brand impersonation or asset-theft behavior."
+      || explanation === "Tên miền chính thức có độ tin cậy cao, cấu trúc URL không có dấu hiệu giả mạo thương hiệu hoặc chiếm đoạt tài sản.") {
+      return translation("reasonOfficialDomainTrusted", language);
     }
     if (explanation === "Custom rule applied: official Vietnamese government domain (.gov.vn).") {
       return translation("consensusBypassedGov", language);
@@ -296,6 +321,17 @@ function translateBackendText(text, language = currentLanguage) {
     "The URL shows some risky characteristics and deserves caution.": "verdictCaution",
     "This URL shows multiple suspicious characteristics.": "verdictHigh",
     "This URL shows strong phishing indicators and should not be trusted.": "verdictVeryHigh",
+    "The official domain has high trust; the URL structure shows no brand impersonation or asset-theft behavior.": "verdictOfficialDomainTrusted",
+    "Tên miền chính thức có độ tin cậy cao, cấu trúc URL không có dấu hiệu giả mạo thương hiệu hoặc chiếm đoạt tài sản.": "verdictOfficialDomainTrusted",
+    "No brand impersonation or asset-theft behavior detected.": "verdictNoBrandRisk",
+    "No configured URL asset-theft risk signals were detected.": "verdictNoAssetTheftRisk",
+    "The URL has no confirmed brand impersonation or asset-theft behavior.": "reasonNoAssetTheftRisk",
+    "No brand impersonation or asset-theft behavior was detected; high entropy or URL length alone does not establish phishing.": "reasonNoBrandRisk",
+    "Official Vietnamese government domain (.gov.vn) has high trust; the URL structure shows no brand impersonation or asset-theft behavior.": "reasonGovernmentTrusted",
+    "URL contains user info or authentication-style syntax.": "reasonUrlUserInfo",
+    "URL includes percent-encoded content.": "reasonUrlPercentEncoded",
+    "Risk indicators support a silent calibration prior.": "reasonSilentPrior",
+    "URL and AI risk indicators support a phishing calibration prior.": "reasonPhishingPrior",
     "No strong URL-only warning was detected. Still review the sender before sharing sensitive details.": "recommendationLow1",
     "Verify the domain through an official source before entering credentials.": "recommendationLow2",
     "Check the domain and sender carefully before continuing.": "recommendationCaution1",
@@ -322,8 +358,8 @@ function renderResult(result, language = currentLanguage) {
   analysisGrid.hidden = false;
   analysisGrid.dataset.hasLive = result.live_inspection ? "true" : "false";
   document.body.classList.add("has-result");
-  document.body.dataset.riskState = riskTheme(level);
   const unreachable = result.status === "unreachable";
+  document.body.dataset.riskState = unreachable ? "unreachable" : riskTheme(level);
   const verdictState = unreachable
     ? "verdict-unreachable"
     : result.easter_egg
@@ -352,7 +388,7 @@ function renderResult(result, language = currentLanguage) {
     : predictionKey;
   const translatedVerdict = unreachable
     ? (result.brand_impersonation
-      ? `${translation("verdictDomainInactive", language)} — ${translation("brandWarningNote", language)}`
+      ? `${translation("verdictDomainMissing", language)} — ${translation("brandWarningNote", language)}`
       : translation("verdictDomainMissing", language))
     : result.live_inspection?.domainExists === false
       ? translation(verdictKey, language)
@@ -367,10 +403,10 @@ function renderResult(result, language = currentLanguage) {
     : result.easter_egg
     ? translation("easterEggBadge", language)
     : `${riskLabel(level, language)} · ${result.risk_score ?? Math.round((result.probability || 0) * 100)}% ${translation("riskScoreLabel", language)}`;
-  badge.className = `risk-badge risk-${result.easter_egg ? "easter" : riskClass(level)}`;
+  badge.className = `risk-badge risk-${unreachable ? "unreachable" : result.easter_egg ? "easter" : riskClass(level)}`;
 
   const levelLabel = document.querySelector("#risk-level-label");
-  levelLabel.textContent = result.easter_egg
+  levelLabel.textContent = unreachable ? translation("badgeUnreachable", language) : result.easter_egg
     ? translation("easterEggBadge", language)
     : directLabel === "Phishing"
       ? translation("directPhishingShort", language)
@@ -379,10 +415,11 @@ function renderResult(result, language = currentLanguage) {
         : riskLabel(level, language);
   const verdict = document.querySelector("#risk-verdict");
   verdict.textContent = result.easter_egg ? translation("easterEggHeadline", language) : translatedVerdict;
-  document.querySelector("#verdict-icon").textContent = ({
+  document.querySelector("#verdict-icon").textContent = unreachable ? "?" : ({
     LOW: "✓", CAUTION: "!", HIGH: "!", "VERY HIGH": "×",
   })[level] || "?";
   const meter = document.querySelector("#signal-meter");
+  meter.hidden = unreachable;
   const severity = ({ LOW: 1, CAUTION: 2, HIGH: 3, "VERY HIGH": 4 })[level] || 0;
   meter.replaceChildren(...[1, 2, 3, 4].map((step) => {
     const segment = document.createElement("span");
@@ -396,7 +433,6 @@ function renderResult(result, language = currentLanguage) {
       .replace("{model}", String(scoreParts.model))
       .replace("{structure}", String(scoreParts.url_structure))
       .replace("{brand}", String(scoreParts.brand))
-      .replace("{database}", String(scoreParts.database))
       .replace("{category}", String(scoreParts.url_category))
       .replace("{total}", String(scoreParts.total))
       .replace("{adjustment}", String(scoreParts.official_brand_adjustment))
@@ -476,6 +512,8 @@ function renderResult(result, language = currentLanguage) {
 
   const recommendations = Array.isArray(result.recommendations) && result.recommendations.length
     ? result.recommendations
+    : unreachable
+      ? [translation("recommendationUnreachable", language)]
     : [translation("recommendationGeneric", language)];
   const recommendationList = document.querySelector("#recommendation-list");
   recommendationList.replaceChildren();
@@ -525,7 +563,14 @@ function renderModelConsensus(result, language) {
   };
   const displayOrder = ["gradient_boosting", "random_forest", "logistic_regression"];
   const panel = document.querySelector("#model-consensus");
+  document.querySelector("#consensus-card").hidden = result.status === "unreachable";
   panel.replaceChildren();
+  if (result.status === "unreachable") return;
+  if (result.asset_gate_safe_override) {
+    panel.hidden = true;
+    document.querySelector("#ensemble-summary").textContent = translation("consensusAssetGateOverride", language);
+    return;
+  }
   displayOrder.forEach((name) => {
     const assessment = result.models?.[name];
     if (!assessment) return;
@@ -732,8 +777,8 @@ function renderDirectVerdict(result, language) {
     [translation("databaseMetaDetected", language), record?.detected_at || translation("notRecorded", language)],
     [translation("databaseMetaTier", language), displayTier],
     [translation("databaseMetaCategory", language), displayCategory],
-    [translation("databaseMetaBrand", language), record?.brand || translation("notRecorded", language)],
-    [translation("databaseMetaProvider", language), record?.provider || translation("notRecorded", language)],
+    [translation("databaseMetaBrand", language), translateUrlIdentity(record?.brand, language) || translation("notRecorded", language)],
+    [translation("databaseMetaProvider", language), translateUrlIdentity(record?.provider, language) || translation("notRecorded", language)],
   ];
   const details = document.querySelector("#database-meta");
   details.replaceChildren();
@@ -750,6 +795,8 @@ function renderDirectVerdict(result, language) {
 
 function renderUrlIntelligence(result, language = currentLanguage) {
   const panel = document.querySelector("#url-intelligence");
+  panel.hidden = true;
+  return;
   const category = result.url_category
     || (typeof classifyUrl === "function" && result.url ? classifyUrl(result.url) : null);
   panel.hidden = !category;
@@ -759,8 +806,8 @@ function renderUrlIntelligence(result, language = currentLanguage) {
     ? category.category
     : categoryName;
   document.querySelector("#category-pill").textContent = `${translation("urlCategoryLabel", language)}: ${translatedCategory}`;
-  document.querySelector("#provider-pill").textContent = `${translation("urlProviderLabel", language)}: ${category.provider}`;
-  document.querySelector("#brand-pill").textContent = `${translation("urlBrandLabel", language)}: ${category.brand}`;
+  document.querySelector("#provider-pill").textContent = `${translation("urlProviderLabel", language)}: ${translateUrlIdentity(category.provider, language)}`;
+  document.querySelector("#brand-pill").textContent = `${translation("urlBrandLabel", language)}: ${translateUrlIdentity(category.brand, language)}`;
 }
 
 function renderEasterEgg(result, language) {
@@ -773,6 +820,8 @@ function renderEasterEgg(result, language) {
 
 function renderCounterexamples(result, language) {
   const panel = document.querySelector("#counterexample-card");
+  panel.hidden = true;
+  return;
   const safe = result.prediction === "legitimate";
   const examples = safe ? getPhishingExamples(result.url, 5) : [];
   panel.hidden = examples.length === 0;
@@ -914,7 +963,7 @@ function renderDatabaseExplorer(language = currentLanguage) {
       ["label", translation(record.label === "Phishing" ? "databaseFilterPhishing" : "databaseFilterBenign", language)],
       ["date", record.detected_at || "—"],
       ["tier", tierKeys[record.tier] ? translation(tierKeys[record.tier], language) : record.tier || "—"],
-      ["category", `${localizedCategory === categoryKey ? record.category : localizedCategory} · ${record.brand}`],
+      ["category", `${localizedCategory === categoryKey ? record.category : localizedCategory} · ${translateUrlIdentity(record.brand, language)}`],
       ["features", translation("databaseFeaturesSummary", language)
         .replace("{length}", String(record.key_features.url_length))
         .replace("{subdomains}", String(record.key_features.subdomains))
@@ -969,7 +1018,9 @@ async function showDatabaseExplorer() {
 
 function renderLiveInspection(inspection, language = currentLanguage) {
   const panel = document.querySelector("#live-results");
-  document.querySelector("#screenshot-card").hidden = !inspection;
+  const screenshotToggle = document.querySelector("#screenshot-toggle");
+  screenshotToggle.disabled = inspection?.domainExists === false;
+  document.querySelector("#screenshot-card").hidden = !inspection || inspection.domainExists === false;
   panel.hidden = !inspection;
   const note = document.querySelector("#live-inspection-note");
   note.hidden = Boolean(inspection);
@@ -980,6 +1031,7 @@ function renderLiveInspection(inspection, language = currentLanguage) {
     const screenshot = document.querySelector("#site-screenshot");
     const screenshotNote = document.querySelector(".screenshot-skeleton");
     screenshot.hidden = true;
+    screenshot.removeAttribute("src");
     screenshot.removeAttribute("src");
     screenshotNote.textContent = translation("screenshotOptIn", language);
     screenshotNote.hidden = false;
@@ -1005,7 +1057,7 @@ function renderLiveInspection(inspection, language = currentLanguage) {
   dns.append(dnsState);
 
   const chain = document.querySelector("#redirect-chain");
-  chain.replaceChildren(...inspection.redirectChain.map((url) => {
+  chain.replaceChildren(...(inspection.redirectChain || []).map((url) => {
     const item = document.createElement("li");
     item.textContent = url;
     return item;
@@ -1025,7 +1077,7 @@ function renderLiveInspection(inspection, language = currentLanguage) {
     text.textContent = value;
     metadata.append(label, text);
   });
-  if (inspection.screenshotUrl) {
+  if (inspection.domainExists !== false && inspection.screenshotUrl) {
     const image = screenshot;
     const skeleton = screenshotNote;
     const previewEnabled = document.querySelector("#screenshot-toggle").checked;
@@ -1055,36 +1107,56 @@ function renderLiveInspection(inspection, language = currentLanguage) {
 }
 
 async function resolveDns(domain) {
-  const endpoints = [
-    `https://dns.google/resolve?name=${encodeURIComponent(domain)}&type=A`,
-    `https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(domain)}&type=A`,
-  ];
-  let lastError = null;
-  for (const endpoint of endpoints) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 2500);
-    try {
-      const response = await fetch(endpoint, {
-        headers: { accept: "application/dns-json" },
-        signal: controller.signal,
-      });
-      clearTimeout(timer);
-      if (!response.ok) throw new Error("DNS lookup unavailable");
-      const result = await response.json();
-      const reply = { status: result.Status, answers: result.Answer || [] };
-      return window.SafewebWebInspection.summarizeDnsReplies([["A", reply]]);
-    } catch (error) {
-      clearTimeout(timer);
-      lastError = error;
+  async function lookup(type) {
+    const endpoints = [
+      `https://dns.google/resolve?name=${encodeURIComponent(domain)}&type=${type}`,
+      `https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(domain)}&type=${type}`,
+    ];
+    for (const endpoint of endpoints) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 2500);
+      try {
+        const response = await fetch(endpoint, {
+          headers: { accept: "application/dns-json" },
+          signal: controller.signal,
+        });
+        if (!response.ok) throw new Error("DNS lookup unavailable");
+        const result = await response.json();
+        if (![0, 3].includes(result.Status)) throw new Error("DNS resolver returned an error");
+        return { status: result.Status, answers: result.Answer || [] };
+      } catch {
+        // Try the next resolver; incomplete DNS results remain unknown.
+      } finally {
+        clearTimeout(timer);
+      }
     }
+    return null;
   }
+  const types = ["A", "AAAA", "CNAME"];
+  const replies = await Promise.all(types.map(lookup));
+  const result = window.SafewebWebInspection.summarizeDnsReplies(types.map((type, index) => [type, replies[index]]));
+  return { ...result, offline: result.domainExists === null };
+}
+
+function unreachableResult(url, dns, chain = [url]) {
+  const authenticity = analyzeCompanyAuthenticity(url);
   return {
-    status: "offline",
-    domainExists: null,
-    records: {},
-    addresses: [],
-    offline: true,
-    note: "Chế độ ngoại tuyến — tạm bỏ qua kiểm tra kết nối",
+    url,
+    status: "unreachable",
+    risk_score: null,
+    risk_level: null,
+    risk_theme: "unreachable",
+    recommendations: [],
+    live_inspection: {
+      domainExists: false,
+      dns,
+      redirectChain: chain,
+      metadata: {},
+      screenshotUrl: null,
+      offline: false,
+    },
+    brand_impersonation: authenticity.status === "impersonation_detected" ? authenticity.brand : null,
+    company_authenticity: authenticity,
   };
 }
 
@@ -1113,22 +1185,22 @@ async function inspectLive(url) {
   let inspectedUrl = firstDestination;
   let metadata = {};
   let screenshotUrl = null;
+  let dns = await resolveDns(new URL(inspectedUrl).hostname);
+  if (dns.domainExists === false) return unreachableResult(inspectedUrl, dns, chain);
   try {
     const result = await inspectMetadata(inspectedUrl);
     metadata = result.metadata;
     if (result.finalUrl && /^https?:\/\//iu.test(result.finalUrl) && result.finalUrl !== inspectedUrl) {
       inspectedUrl = result.finalUrl;
       if (!chain.includes(inspectedUrl)) chain.push(inspectedUrl);
+      dns = await resolveDns(new URL(inspectedUrl).hostname);
+      if (dns.domainExists === false) return unreachableResult(inspectedUrl, dns, chain);
     }
     screenshotUrl = result.screenshotUrl;
   } catch {
     screenshotUrl = `https://s.wordpress.com/mshots/v1/${encodeURIComponent(inspectedUrl)}?w=1000`;
   }
-  const hostname = new URL(inspectedUrl).hostname;
-  const [dns, destinationAssessment] = await Promise.all([
-    resolveDns(hostname),
-    Promise.resolve(assessUrl(inspectedUrl)),
-  ]);
+  const destinationAssessment = assessUrl(inspectedUrl);
   const domainExists = dns.status === "resolved" ? true : dns.status === "missing" ? false : null;
   const availableSignals = { ...latestResult.available_signals };
   availableSignals.dns_resolution = domainExists === null ? "Not available" : domainExists ? "Domain resolves" : "Domain not found";
@@ -1139,10 +1211,6 @@ async function inspectLive(url) {
   const finalAssessment = { ...latestResult };
   if (rank[destinationAssessment.risk_level] > rank[finalAssessment.risk_level]) {
     Object.assign(finalAssessment, destinationAssessment);
-  }
-  if (domainExists === false && rank[finalAssessment.risk_level] < rank.CAUTION) {
-    finalAssessment.risk_level = "CAUTION";
-    finalAssessment.risk_theme = "caution";
   }
   finalAssessment.available_signals = availableSignals;
   finalAssessment.live_inspection = {
@@ -1372,38 +1440,11 @@ form.addEventListener("submit", async (event) => {
   submitButton.querySelector(".button-label").textContent = translation("analyzing");
   try {
     await showScanStep("database", "active");
-    await loadBrowserModel();
-    if (typeof assessUrl !== "function") {
-      throw new Error("The browser model is unavailable.");
-    }
-    await loadDatabaseRecords();
     if (document.querySelector("#live-inspection-toggle").checked) {
       const reachability = await resolveDns(new URL(url).hostname);
       await showScanStep("database", "complete");
       if (reachability.domainExists === false) {
-        const authenticity = analyzeCompanyAuthenticity(url);
-        const brandWarning = authenticity.status === "impersonation_detected";
-        latestResult = {
-          url,
-          status: "unreachable",
-          risk_score: 0,
-          risk_level: "LOW",
-          risk_theme: "safe",
-          verdict: brandWarning
-            ? "Trang web hiện không tồn tại / đã ngừng hoạt động"
-            : "Trang web không tồn tại hoặc không thể truy cập",
-          reasons: brandWarning
-            ? ["Cấu trúc tên miền có dấu hiệu mạo danh thương hiệu."]
-            : ["Tên miền không có bản ghi DNS hoạt động."],
-          recommendations: [],
-          live_inspection: {
-            domainExists: false,
-            dns: reachability,
-            offline: false,
-          },
-          brand_impersonation: brandWarning ? authenticity.brand : null,
-          company_authenticity: authenticity,
-        };
+        latestResult = unreachableResult(url, reachability);
         await showScanStep("live", "skipped");
         await showScanStep("model", "skipped");
         renderResult(latestResult);
@@ -1412,6 +1453,11 @@ form.addEventListener("submit", async (event) => {
     } else {
       await showScanStep("database", "skipped");
     }
+    await loadBrowserModel();
+    if (typeof assessUrl !== "function") {
+      throw new Error("The browser model is unavailable.");
+    }
+    await loadDatabaseRecords();
     latestResult = assessUrl(url);
     await showScanStep("database", "complete");
     renderResult(latestResult);

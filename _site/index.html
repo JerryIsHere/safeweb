@@ -53,7 +53,7 @@
             <div class="quick-examples" aria-label="URL thử nhanh" data-i18n-attr="aria-label:quickExamplesLabel">
               <span class="quick-examples-caption" data-i18n="quickExamplesPrompt">Thử nhanh:</span>
               <button class="example-chip chip-safe" type="button" data-example-url="https://www.microsoft.com">
-                <span class="chip-dot" aria-hidden="true"></span><span data-i18n="exampleOfficial">Công ty thật (microsoft.com)</span>
+                <span class="chip-dot" aria-hidden="true"></span><span data-i18n="exampleOfficial">Thương hiệu chính thức (microsoft.com)</span>
               </button>
               <button class="example-chip chip-danger" type="button" data-example-url="http://micros0ft-career-portal.xyz/login">
                 <span class="chip-dot" aria-hidden="true"></span><span data-i18n="exampleTyposquat">Giả mạo tuyển dụng (micros0ft-...)</span>
@@ -87,12 +87,12 @@
               <span class="scan-shield">✓</span>
               <div class="scan-core-text">
                 <strong>SAFE<span>WEB</span></strong>
-                <small>COMPANY &amp; URL SHIELD</small>
+                <small data-i18n="scanCoreLabel">THƯƠNG HIỆU &amp; URL SHIELD</small>
               </div>
             </div>
             <div class="scan-layers-stack">
               <div class="scan-layer layer-one"><span>01</span><strong data-i18n="scanLayerDatabase">KIỂM TRA TỒN TẠI &amp; KẾT NỐI</strong><i>●</i></div>
-              <div class="scan-layer layer-two"><span>02</span><strong data-i18n="scanLayerFeatures">CHỐNG GIẢ MẠO THƯƠNG HIỆU &amp; 55 ĐẶC TRƯNG</strong><i>●</i></div>
+              <div class="scan-layer layer-two"><span>02</span><strong data-i18n="scanLayerFeatures">CHỐNG GIẢ MẠO THƯƠNG HIỆU</strong><i>●</i></div>
               <div class="scan-layer layer-three"><span>03</span><strong data-i18n="scanLayerModels">HỘI ĐỒNG 3 MÔ HÌNH AI · GB / RF / LR</strong><i>●</i></div>
             </div>
             <div class="visual-caption"><span class="visual-pulse"></span><span data-i18n="visualCaption">BẢO MẬT NHIỀU LỚP · ƯU TIÊN RIÊNG TƯ</span></div>
@@ -125,16 +125,23 @@
             <ul class="signal-list compact" id="recommendation-list"></ul>
           </article>
           <div class="signal-meter" id="signal-meter" role="img" aria-label="No risk level"></div>
-          <p class="risk-score-breakdown" id="risk-score-breakdown"></p>
-          <div class="verification-sources" id="verification-sources"></div>
+          <p class="risk-score-breakdown" id="risk-score-breakdown" hidden></p>
+          <div class="verification-sources" id="verification-sources" hidden></div>
           <section class="easter-egg-card" id="easter-egg-card" hidden>
             <p class="easter-egg-message" id="easter-egg-message"></p>
             <p class="easter-egg-detail" id="easter-egg-detail"></p>
           </section>
+          <article class="consensus-card" id="consensus-card">
+            <div class="consensus-heading">
+              <div><span class="section-kicker" data-i18n="modelConsensusKicker">AI XÁC MINH</span><h3 data-i18n="modelConsensusTitle">Kết quả xác minh bằng AI</h3></div>
+              <strong id="ensemble-summary" data-i18n="awaitingAnalysis">Đang chờ phân tích</strong>
+            </div>
+            <div class="model-consensus-grid" id="model-consensus" hidden></div>
+          </article>
           <article class="company-card" id="company-authenticity-card" hidden>
             <div class="company-card-header">
               <div>
-                <span class="section-kicker" data-i18n="companyCheckKicker">XÁC THỰC CÔNG TY &amp; THƯƠNG HIỆU</span>
+                <span class="section-kicker" data-i18n="companyCheckKicker">CHỐNG GIẢ MẠO THƯƠNG HIỆU</span>
                 <h3 id="company-card-title"></h3>
               </div>
               <span class="company-status-pill" id="company-status-pill"></span>
@@ -152,21 +159,14 @@
             <span class="intelligence-pill" id="provider-pill"></span>
             <span class="intelligence-pill" id="brand-pill"></span>
           </section>
-          <article class="insight-card">
+          <article class="insight-card" hidden>
             <h3 data-i18n="whyThisResult">Vì sao có kết quả này?</h3>
             <ul class="signal-list" id="reason-list">
               <li class="empty-signal" data-i18n="emptySignals">Tín hiệu sẽ xuất hiện sau khi phân tích.</li>
             </ul>
           </article>
-          <article class="consensus-card">
-            <div class="consensus-heading">
-              <div><span class="section-kicker" data-i18n="modelConsensusKicker">HỘI ĐỒNG MÔ HÌNH HỌC MÁY</span><h3 data-i18n="modelConsensusTitle">Đồng thuận đa mô hình AI</h3></div>
-              <strong id="ensemble-summary" data-i18n="awaitingAnalysis">Đang chờ phân tích</strong>
-            </div>
-            <div class="model-consensus-grid" id="model-consensus"></div>
-          </article>
-          <article class="insight-card identity-card">
-            <h3 data-i18n="identityTitle">Định danh đường dẫn &amp; cơ sở dữ liệu</h3>
+          <article class="insight-card identity-card" hidden>
+            <h3 data-i18n="identityTitle">Định danh &amp; cấu trúc đường dẫn</h3>
             <dl class="identity-list">
               <div><dt data-i18n="identityDomain">Tên miền gốc</dt><dd id="identity-domain">—</dd></div>
               <div><dt data-i18n="identityHttps">Giao thức</dt><dd id="identity-https">—</dd></div>
@@ -183,7 +183,7 @@
             <h3 data-i18n="limitations">Hạn chế</h3>
             <p class="limit-text" id="result-limitations" data-i18n="disclaimer">Đây là đánh giá rủi ro dựa trên dữ liệu, không chứng minh trang đích an toàn hay độc hại.</p>
           </article>
-          <details class="technical-details">
+          <details class="technical-details" hidden>
             <summary data-i18n="technicalDetails">Chi tiết kỹ thuật &amp; 55 đặc trưng</summary>
             <h3 data-i18n="availableSignals">Tín hiệu khả dụng</h3>
             <ul class="signal-list compact" id="signal-summary"></ul>

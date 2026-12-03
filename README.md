@@ -13,14 +13,15 @@ SafeWeb là công cụ nghiên cứu hỗ trợ nhận diện URL có dấu hi�
 - **Khám phá PhishVN:** tìm kiếm URL, lọc nhãn/category/tier, phân trang và gửi URL đã chọn tới máy quét.
 - **Thông tin URL:** nhận diện danh mục, nền tảng hosting và thương hiệu liên quan theo luật xác định.
 - **Tự hoàn thiện URL:** thêm `https://` cho tên miền thiếu giao thức; với từ đơn như `vietcombank`, thử `https://vietcombank.com`. URL được chuẩn hóa hiển thị trước khi đánh giá.
-- **Kiểm tra trực tuyến có đồng ý:** mặc định URL chỉ được phân tích cục bộ. Khi bật phạm vi kiểm tra trực tuyến, SafeWeb truy vấn Google DNS-over-HTTPS và dịch vụ Microlink; nếu ảnh chụp không khả dụng, dùng WordPress mShots. Các dịch vụ này nhận URL và có thể truy cập trang đích.
-- **DNS và đích chuyển hướng:** hiển thị bản ghi A/AAAA/MX/NS/CNAME, nhận diện URL lồng trong tham số chuyển hướng và đánh giá URL đích. Trình duyệt có thể chặn việc đọc redirect HTTP trực tiếp do CORS; trường hợp đó không được tuyên bố là đã theo dõi đầy đủ.
+- **Kiểm tra trực tuyến:** khi bật, SafeWeb truy vấn DNS-over-HTTPS, Microlink và có thể dùng WordPress mShots để xem trước. Các dịch vụ này nhận URL và có thể truy cập trang đích.
+- **DNS và đích chuyển hướng:** kiểm tra bản ghi A/AAAA/CNAME trước khi chấm điểm. Nếu không có bản ghi đích, kết quả là không thể phân giải, không phải an toàn; cảnh báo nhái thương hiệu vẫn được hiển thị và không tải ảnh xem trước. Lỗi DNS không được coi là tên miền không tồn tại. URL lồng trong tham số chuyển hướng cũng được kiểm tra; CORS có thể hạn chế theo dõi redirect HTTP.
+- **Bộ lọc chiếm đoạt tài sản:** khi bộ lọc điều chỉnh kết luận về an toàn, lời khuyên và giao diện đồng thuận phản ánh kết luận đã điều chỉnh, thay vì trình bày điểm AI thô như kết quả cuối cùng.
 - **Thông tin trang và ảnh xem trước:** hiển thị tiêu đề, mô tả, tác giả/công cụ tạo trang nếu dịch vụ trả về, kèm ảnh xem trước có trạng thái tải và lỗi.
 - **Giao diện:** tiếng Việt/Anh cùng các bản dịch Pháp/Đức, ba chế độ tương phản, bảng tiêu chí có trạng thái rõ ràng và tiến trình kiểm tra.
 
 ## Phạm vi và quyền riêng tư
 
-Chế độ cục bộ không gửi URL đi đâu: nó sử dụng đặc trưng URL, chỉ mục PhishVN và mô hình được đóng gói trong trang. Các truy vấn DNS, metadata và ảnh chụp chỉ chạy sau khi người dùng chủ động bật tùy chọn kiểm tra trực tuyến. URL khi đó được chia sẻ với nhà cung cấp DNS/xem trước bên thứ ba. Tắt tùy chọn để giữ phân tích hoàn toàn cục bộ.
+Chế độ cục bộ không gửi URL đi đâu: nó sử dụng đặc trưng URL, chỉ mục PhishVN và mô hình được đóng gói trong trang. Tùy chọn kiểm tra trực tuyến được bật mặc định; khi bật, URL được chia sẻ với nhà cung cấp DNS/xem trước bên thứ ba. Tắt tùy chọn trước khi phân tích để giữ phân tích hoàn toàn cục bộ.
 
 HTTPS chỉ phản ánh giao thức trong URL; SafeWeb không xác thực chứng thư TLS từ trình duyệt. Kết quả DNS, metadata, screenshot và redirect có thể không khả dụng do CORS, giới hạn dịch vụ hoặc website ngoại tuyến. Không nhập URL riêng tư, token hoặc thông tin đăng nhập.
 

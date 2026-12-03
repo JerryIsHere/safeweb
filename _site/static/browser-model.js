@@ -38,6 +38,11 @@
     ["mbbank", "MB Bank", ["mbbank.com.vn", "mbbank.vn"]],
     ["tpbank", "TPBank", ["tpb.vn", "tpbank.com.vn"]],
     ["acb", "ACB", ["acb.com.vn", "acb.vn", "acb.com"]],
+    ["hdbank", "HDBank", ["hdbank.com.vn"]],
+    ["vib", "VIB", ["vib.com.vn"]],
+    ["msb", "MSB", ["msb.com.vn"]],
+    ["shb", "SHB", ["shb.com.vn"]],
+    ["ocb", "OCB", ["ocb.com.vn"]],
     ["vnpay", "VNPAY", ["vnpay.vn"]],
     ["zalopay", "ZaloPay", ["zalopay.vn"]],
     ["viettel", "Viettel", ["viettel.com.vn", "viettel.vn", "viettelpost.com.vn"]],
@@ -45,6 +50,8 @@
     ["fpt", "FPT", ["fpt.com", "fpt.vn", "fpt.com.vn", "fptshop.com.vn"]],
     ["giaohangnhanh", "GiaoHangNhanh", ["ghn.vn", "giaohangnhanh.vn"]],
     ["vietnamairlines", "Vietnam Airlines", ["vietnamairlines.com"]],
+    ["vietjetair", "Vietjet Air", ["vietjetair.com", "vietjetair.com.vn"]],
+    ["vietjet", "Vietjet Air", ["vietjetair.com", "vietjetair.com.vn"]],
     ["paypal", "PayPal", ["paypal.com", "paypalobjects.com"]],
     ["microsoft", "Microsoft", ["microsoft.com", "microsoftonline.com"]],
     ["facebook", "Facebook", ["facebook.com", "fb.com"]],
@@ -53,6 +60,7 @@
     ["whatsapp", "WhatsApp", ["whatsapp.com"]],
     ["shopee", "Shopee", ["shopee.vn", "shopee.com"]],
     ["lazada", "Lazada", ["lazada.vn", "lazada.com"]],
+    ["sendo", "Sendo", ["sendo.vn"]],
     ["tiki", "Tiki", ["tiki.vn"]],
     ["amazon", "Amazon", ["amazon.com"]],
     ["steam", "Steam", ["steampowered.com", "steamcommunity.com"]],
@@ -434,7 +442,10 @@
   function normalizeBrandText(value) {
     return value.toLowerCase()
       .replaceAll("0", "o")
-      .replaceAll("1", "l")
+      .replaceAll("3", "e")
+      .replaceAll("4", "a")
+      .replaceAll("5", "s")
+      .replaceAll("@", "a")
       .replaceAll("rn", "m")
       .replaceAll("vv", "w")
       .replace(/[^a-z0-9]/g, "");
@@ -449,7 +460,11 @@
         current.push(Math.min(
           current.at(-1) + 1,
           previous[column] + 1,
-          previous[column - 1] + Number(left[row - 1] !== right[column - 1]),
+          previous[column - 1] + Number(
+            left[row - 1] !== right[column - 1]
+            && !(left[row - 1] === "1" && /[il]/u.test(right[column - 1]))
+            && !(right[column - 1] === "1" && /[il]/u.test(left[row - 1])),
+          ),
         ));
       }
       if (Math.min(...current) > limit) return limit + 1;
@@ -533,7 +548,7 @@
         const normPart = normalizeBrandText(part);
         if (!normPart) continue;
         if (
-          normPart === normalizedBrand
+          editDistance(normPart, normalizedBrand, 0) === 0
           || (normalizedBrand.length >= 6 && normPart.length >= 5 && editDistance(normPart, normalizedBrand, 1) <= 1)
         ) {
           return {
@@ -549,7 +564,7 @@
       }
 
       if (normalizedBrand.length >= 4 && normalizedLabel.length > normalizedBrand.length) {
-        if (normalizedLabel.startsWith(normalizedBrand)) {
+        if (editDistance(normalizedLabel.slice(0, normalizedBrand.length), normalizedBrand, 0) === 0) {
           const remainder = normalizedLabel.slice(normalizedBrand.length);
           if (comboLures.has(remainder)) {
             return {
@@ -563,7 +578,7 @@
             };
           }
         }
-        if (normalizedLabel.endsWith(normalizedBrand)) {
+        if (editDistance(normalizedLabel.slice(-normalizedBrand.length), normalizedBrand, 0) === 0) {
           const remainder = normalizedLabel.slice(0, -normalizedBrand.length);
           if (comboLures.has(remainder)) {
             return {
@@ -585,7 +600,7 @@
           const normCandidate = normalizeBrandText(candidate);
           if (!normCandidate) continue;
           if (
-            normCandidate === normalizedBrand
+            editDistance(normCandidate, normalizedBrand, 0) === 0
             || (normalizedBrand.length >= 6 && normCandidate.length >= 5 && editDistance(normCandidate, normalizedBrand, 1) <= 1)
           ) {
             return {
@@ -1170,7 +1185,7 @@
       riskAssessment.reasons = [
         isVietnameseGovernmentDomain
           ? "Official Vietnamese government domain (.gov.vn) has high trust; the URL structure shows no brand impersonation or asset-theft behavior."
-          : "Tên miền chính thức có độ tin cậy cao, cấu trúc URL không có dấu hiệu giả mạo thương hiệu hoặc chiếm đoạt tài sản.",
+          : "The official domain has high trust; the URL structure shows no brand impersonation or asset-theft behavior.",
       ];
     }
     if (!assetGate.triggered && silentPrior.kind === "none"
@@ -1267,6 +1282,18 @@
         total: 0,
       };
     }
+    const assetGateOverride = !assetGate.triggered && silentPrior.kind === "none"
+      && !sourceMatch.record?.label && !ownSite && !isVietnameseGovernmentDomain;
+    if (assetGateOverride) modelAssessment.probability = 0;
+    if (riskAssessment.risk_level === "LOW" && !isVietnameseGovernmentDomain) {
+      riskAssessment.recommendations = buildRecommendations("LOW");
+    }
+    if (riskAssessment.risk_score === 0) {
+      riskAssessment.risk_score_components = {
+        model: 0, url_structure: 0, brand: 0, official_brand_adjustment: 0,
+        url_category: 0, database: 0, total: 0,
+      };
+    }
     if (bypassedBy) {
       riskAssessment.available_signals.machine_learning = "Bypassed";
     }
@@ -1303,6 +1330,7 @@
       model_ensemble: modelEnsemble,
       model_consensus_bypassed: Boolean(bypassedBy),
       model_consensus_bypass_reason: bypassedBy,
+      asset_gate_safe_override: assetGateOverride,
       brand_impersonation: impersonatedBrand,
       company_authenticity: companyAuthenticity,
       easter_egg: ownSite,

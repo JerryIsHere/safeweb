@@ -130,6 +130,21 @@ test("fake company typosquats, subdomain spoofs, and *t.com classifications work
   }
 });
 
+test("Vietnamese airline and financial brand lookalikes normalize leetspeak", () => {
+  for (const [url, brand] of [
+    ["https://v1etjeta1r.com", "Vietjet Air"],
+    ["https://vietjet-login.example", "Vietjet Air"],
+    ["https://v13tcombank.com", "Vietcombank"],
+    ["https://paypa1-company-verify.top", "PayPal"],
+    ["https://vietnamairl1nes.com", "Vietnam Airlines"],
+  ]) {
+    assert.equal(browserModel.analyzeCompanyAuthenticity(url).brand, brand, url);
+  }
+  for (const url of ["https://vietjetair.com", "https://vietnamairlines.com", "https://paypal.com"]) {
+    assert.equal(browserModel.analyzeCompanyAuthenticity(url).status, "verified_official", url);
+  }
+});
+
 test("three-layer asset-theft gate covers required false-positive and spoof scenarios", () => {
   const youtube = browserModel.assessUrl("https://www.youtube.com/shorts/GpccQK9yYBw");
   assert.equal(youtube.risk_level, "LOW");
@@ -361,13 +376,28 @@ test("redirect and DNS inspection distinguish nested targets, NXDOMAIN, and reso
       ["A", { status: 3, answers: [] }],
       ["AAAA", null],
     ]).domainExists,
-    null,
+    false,
   );
   const resolved = webInspection.summarizeDnsReplies([
     ["A", { status: 0, answers: [{ type: 1, data: "192.0.2.5" }] }],
   ]);
   assert.equal(resolved.domainExists, true);
   assert.deepEqual(resolved.addresses, ["192.0.2.5"]);
+  assert.equal(webInspection.summarizeDnsReplies([
+    ["A", { status: 0, answers: [] }],
+    ["AAAA", { status: 0, answers: [] }],
+    ["CNAME", { status: 0, answers: [] }],
+  ]).domainExists, false);
+  assert.equal(webInspection.summarizeDnsReplies([
+    ["A", { status: 0, answers: [{ type: 5, data: "target.example." }] }],
+    ["AAAA", null],
+    ["CNAME", null],
+  ]).domainExists, true);
+  assert.equal(webInspection.summarizeDnsReplies([
+    ["A", { status: 0, answers: [] }],
+    ["AAAA", null],
+    ["CNAME", { status: 0, answers: [] }],
+  ]).domainExists, null);
 });
 
 test("live requests are gated by explicit consent after local assessment", () => {
@@ -452,18 +482,27 @@ test("all four language dictionaries include local model states", () => {
 });
 
 test("result states, recommendations, and .gov.vn model bypass render in all languages", async () => {
+  let assessmentCount = 0;
   const context = {
     window: {
       safewebTranslations: {},
       SafewebBrowserModel: {
-        getPhishingExamples: () => [],
-        classifyUrl: () => null,
-        setDatabaseRecords() {},
+        ...browserModel,
+        assessUrl(...args) {
+          assessmentCount += 1;
+          return browserModel.assessUrl(...args);
+        },
       },
+      SafewebWebInspection: webInspection,
+      safewebModel: globalThis.safewebModel,
     },
     document: {},
     localStorage: {},
     URL,
+    AbortController,
+    AbortSignal,
+    setTimeout(callback, delay) { if (delay === 220) callback(); return 1; },
+    clearTimeout() {},
     Option: class {
       constructor(text, value) { this.textContent = text; this.value = value; }
     },
@@ -497,6 +536,7 @@ test("result states, recommendations, and .gov.vn model bypass render in all lan
     classList: {
       toggle() {},
       add() {},
+      remove() {},
     },
     items: [],
     listeners: {},
@@ -512,6 +552,8 @@ test("result states, recommendations, and .gov.vn model bypass render in all lan
     scrollIntoView() {},
     focus() {},
     requestSubmit() {},
+    querySelector() { return makeElement(); },
+    querySelectorAll() { return []; },
   });
 
   context.document.querySelector = (selector) => {
@@ -641,4 +683,76 @@ test("result states, recommendations, and .gov.vn model bypass render in all lan
     assert.equal(row.items[4].textContent, `${dictionary.categories.banking_finance} · Example Bank`);
     assert.equal(elementMap.get("#database-category-filter").items[1].textContent, dictionary.categories.banking_finance);
   }
+
+  const requests = [];
+  context.fetch = async (url) => {
+    requests.push(String(url));
+    if (String(url).includes("dns.google") || String(url).includes("cloudflare-dns.com")) {
+      const missing = String(url).includes("v1etjeta1r.com");
+      return {
+        ok: true,
+        json: async () => ({
+          Status: missing ? 3 : 0,
+          Answer: !missing && String(url).includes("type=A&") ? [{ type: 1, data: "192.0.2.1" }]
+            : !missing && String(url).endsWith("type=A") ? [{ type: 1, data: "192.0.2.1" }] : [],
+        }),
+      };
+    }
+    if (String(url).includes("api.microlink.io")) {
+      return { ok: true, json: async () => ({ data: {} }) };
+    }
+    throw new Error(`Unexpected request: ${url}`);
+  };
+  const progress = elementMap.get("#scan-progress") || context.document.querySelector("#scan-progress");
+  progress.querySelectorAll = () => [];
+  const submitButton = makeElement();
+  submitButton.querySelector = () => makeElement();
+  elementMap.get("#analysis-form").querySelector = () => submitButton;
+  const liveToggle = context.document.querySelector("#live-inspection-toggle");
+  liveToggle.checked = true;
+  context.document.querySelector("#screenshot-toggle").checked = true;
+  const urlInput = elementMap.get("#url-input");
+  const submit = elementMap.get("#analysis-form").listeners.submit;
+  urlInput.value = "v1etjeta1r.com";
+  await submit({ preventDefault() {} });
+  let latest = vm.runInNewContext("latestResult", context);
+  assert.equal(latest.status, "unreachable");
+  assert.equal(latest.risk_score, null);
+  assert.equal(latest.brand_impersonation, "Vietjet Air");
+  assert.equal(assessmentCount, 0);
+  assert.equal(context.document.body.dataset.verdictState, "verdict-unreachable");
+  assert.equal(elementMap.get("#risk-badge").textContent, dictionaries.vi.badgeUnreachable);
+  assert.equal(elementMap.get("#company-authenticity-card").hidden, false);
+  assert.match(elementMap.get("#company-card-title").textContent, /Vietjet Air/);
+  assert.equal(elementMap.get("#consensus-card").hidden, true);
+  assert.equal(elementMap.get("#screenshot-card").hidden, true);
+  assert.equal(elementMap.get("#screenshot-toggle").disabled, true);
+  assert.ok(requests.every((url) => url.includes("dns.google")));
+
+  requests.length = 0;
+  urlInput.value = "https://www.wikipedia.org/wiki/Special:Random";
+  await submit({ preventDefault() {} });
+  latest = vm.runInNewContext("latestResult", context);
+  assert.equal(latest.live_inspection.domainExists, true);
+  assert.ok(assessmentCount > 0);
+  assert.equal(latest.risk_score, 0);
+  assert.ok(latest.model_ensemble.probability > 0.9);
+  assert.equal(latest.asset_gate_safe_override, true);
+  assert.equal(context.document.body.dataset.verdictState, "verdict-safe");
+  for (const language of ["vi", "en", "fr", "de"]) {
+    context.renderResult(latest, language);
+    const dictionary = dictionaries[language];
+    assert.equal(elementMap.get("#risk-badge").textContent, `${dictionary.riskLevelLow} · 0% ${dictionary.riskScoreLabel}`);
+    assert.deepEqual(
+      elementMap.get("#recommendation-list").items.map((item) => item.textContent),
+      [dictionary.recommendationLow1, dictionary.recommendationLow2],
+    );
+    assert.equal(elementMap.get("#ensemble-summary").textContent, dictionary.consensusAssetGateOverride);
+    assert.equal(elementMap.get("#model-consensus").hidden, true);
+    assert.equal(context.translateUrlIdentity("Custom domain", language), dictionary.customDomain);
+    assert.equal(context.translateUrlIdentity("No known brand signature", language), dictionary.noKnownBrandSignature);
+    assert.equal(context.translateBackendText("No brand impersonation or asset-theft behavior detected.", language), dictionary.verdictNoBrandRisk);
+    assert.doesNotMatch(dictionary.scoreBreakdown, /\{database\}/);
+  }
+  assert.ok(requests.some((url) => url.includes("api.microlink.io")));
 });

@@ -22,22 +22,20 @@
     const responseCodes = {};
     Object.entries(recordTypes).forEach(([name, type]) => {
       const reply = replies[name];
-      if (!reply) return;
-      responseCodes[name] = Number(reply.status);
-      records[name] = (reply.answers || [])
+      if (reply) responseCodes[name] = Number(reply.status);
+      records[name] = entries.flatMap(([, entry]) => entry?.answers || [])
         .filter((answer) => answer.type === type)
         .map((answer) => answer.data);
     });
     const codes = Object.values(responseCodes);
     const allLookupsFailed = codes.length === 0;
-    const addressCodes = [responseCodes.A, responseCodes.AAAA].filter((code) => code !== undefined);
-    const domainExists = allLookupsFailed
-      ? null
-      : codes.some((code) => code === 0)
-        ? true
-        : addressCodes.length === 2 && addressCodes.every((code) => code === 3)
-          ? false
-          : null;
+    const hasDestination = ["A", "AAAA", "CNAME"].some((name) => records[name]?.length);
+    const nxdomain = codes.includes(3);
+    const completeLookups = ["A", "AAAA", "CNAME"].every((name) =>
+      responseCodes[name] === 0 || responseCodes[name] === 3);
+    const domainExists = hasDestination ? true
+      : !allLookupsFailed && (nxdomain || completeLookups) ? false
+        : null;
     return {
       records,
       responseCodes,
