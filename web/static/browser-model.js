@@ -38,6 +38,13 @@
     ["mbbank", "MB Bank", ["mbbank.com.vn", "mbbank.vn"]],
     ["tpbank", "TPBank", ["tpb.vn", "tpbank.com.vn"]],
     ["acb", "ACB", ["acb.com.vn", "acb.vn", "acb.com"]],
+    ["vnpay", "VNPAY", ["vnpay.vn"]],
+    ["zalopay", "ZaloPay", ["zalopay.vn"]],
+    ["viettel", "Viettel", ["viettel.com.vn", "viettel.vn", "viettelpost.com.vn"]],
+    ["vnpt", "VNPT", ["vnpt.com.vn", "vnpt.vn"]],
+    ["fpt", "FPT", ["fpt.com", "fpt.vn", "fpt.com.vn", "fptshop.com.vn"]],
+    ["giaohangnhanh", "GiaoHangNhanh", ["ghn.vn", "giaohangnhanh.vn"]],
+    ["vietnamairlines", "Vietnam Airlines", ["vietnamairlines.com"]],
     ["paypal", "PayPal", ["paypal.com", "paypalobjects.com"]],
     ["microsoft", "Microsoft", ["microsoft.com", "microsoftonline.com"]],
     ["facebook", "Facebook", ["facebook.com", "fb.com"]],
@@ -50,13 +57,37 @@
     ["amazon", "Amazon", ["amazon.com"]],
     ["steam", "Steam", ["steampowered.com", "steamcommunity.com"]],
     ["roblox", "Roblox", ["roblox.com"]],
-    ["apple", "Apple", ["apple.com"]],
+    ["apple", "Apple", ["apple.com", "icloud.com"]],
     ["github", "GitHub", ["github.com", "github.io"]],
+    ["linkedin", "LinkedIn", ["linkedin.com"]],
+    ["netflix", "Netflix", ["netflix.com"]],
+    ["binance", "Binance", ["binance.com"]],
+    ["telegram", "Telegram", ["telegram.org", "t.me"]],
+    ["dhl", "DHL", ["dhl.com", "dhl.com.vn"]],
+    ["fedex", "FedEx", ["fedex.com"]],
+    ["adobe", "Adobe", ["adobe.com"]],
+    ["stripe", "Stripe", ["stripe.com"]],
     ["garena", "Garena", ["garena.com", "garena.vn"]],
     ["momo", "MoMo", ["momo.vn"]],
     ["zalo", "Zalo", ["zalo.me", "zalo.vn"]],
     ["tiktok", "TikTok", ["tiktok.com"]],
   ];
+  const shortenerDomains = [
+    "bit.ly", "t.co", "tinyurl.com", "cutt.ly", "is.gd",
+    "rebrand.ly", "ow.ly", "shorturl.at", "rb.gy", "lnkd.in",
+  ];
+  const suspiciousTlds = new Set([
+    "xyz", "top", "icu", "vip", "click", "buzz", "work", "loan",
+    "cfd", "sbs", "rest", "tk", "ml", "ga", "cf", "gq",
+  ]);
+  const comboLures = new Set([
+    "login", "signin", "verify", "verification", "support", "security",
+    "secure", "account", "portal", "career", "careers", "hr", "recruit",
+    "jobs", "auth", "update", "billing", "pay", "payment", "bank",
+    "banking", "vn", "official", "help", "center", "check", "online",
+    "app", "web", "service", "services", "shop", "seller", "store",
+    "mail", "cloud", "id",
+  ]);
   const categoryRules = [
     ["gambling", "Gambling and betting", ["casino", "gambling", "betting", "lottery", "slot", "kubet", "789bet", "bong88", "xoso", "lode"]],
     ["gaming", "Online gaming", ["muonline", "volam", "volamtruyenky", "gunny", "sro", "game", "gaming", "steam"]],
@@ -66,15 +97,15 @@
     ["e_commerce", "E-commerce", ["shopee", "lazada", "tiki", "amazon", "ecommerce", "shopping", "checkout", "cart"]],
     ["cloud_hosting", "Cloud and hosting", ["github", "appspot", "weebly", "blogspot", "wordpress", "netlify", "vercel", "cloudflare", "hosting", "drive", "dropbox"]],
     ["news_media", "News and media", ["news", "media", "youtube", "netflix", "spotify", "movie", "stream"]],
-    ["url_shortener", "URL shortener", ["bit.ly", "tinyurl", "t.co", "shorturl", "url-short"]],
+    ["url_shortener", "URL shortener", ["tinyurl", "shorturl", "url-short"]],
   ];
 
   function officialBrandForHostname(hostname) {
-    const normalizedHostname = hostname.toLowerCase().replace(/\.+$/u, "");
+    const normalizedHostname = hostname.toLowerCase().replace(/^www\./u, "").replace(/\.+$/u, "");
     for (const [, name, domains] of brandRules) {
       const officialDomain = domains.find((domain) =>
         normalizedHostname === domain || normalizedHostname.endsWith(`.${domain}`));
-      if (officialDomain) return { name, domain: officialDomain };
+      if (officialDomain) return { name, domain: officialDomain, domains };
     }
     return null;
   }
@@ -175,15 +206,27 @@
   }
 
   function classifyUrl(value, impersonatedBrand = "") {
-    const parts = parseParts(value);
+    const parts = String(value || "").includes("://") ? parseParts(value) : parseParts(`https://${value}`);
     const hostname = parts.hostname.toLowerCase();
+    const cleanHostname = hostname.replace(/^www\./u, "");
     const searchable = `${hostname} ${parts.path} ${parts.query}`.toLowerCase();
-    const match = categoryRules.find(([, , terms]) => terms.some((term) => searchable.includes(term)));
+    const isShortenerHost = shortenerDomains.some(
+      (domain) => cleanHostname === domain || cleanHostname.endsWith(`.${domain}`),
+    );
+    const match = isShortenerHost
+      ? ["url_shortener", "URL shortener"]
+      : categoryRules.find(([, , terms]) => terms.some((term) => searchable.includes(term)));
     const category = match || ["general", "General website"];
     const provider = providers.find(([suffix]) => hostname === suffix || hostname.endsWith(`.${suffix}`));
-    const brand = (impersonatedBrand && impersonatedBrand !== "No known brand signature")
-      || detectBrandImpersonation(hostname)
-      || brandRules.find(([token]) => hostname.includes(token))?.[1]
+    const explicitBrand = typeof impersonatedBrand === "string"
+      && impersonatedBrand.trim()
+      && impersonatedBrand.trim() !== "No known brand signature"
+      ? impersonatedBrand.trim()
+      : "";
+    const brand = explicitBrand
+      || detectBrandImpersonation(cleanHostname)
+      || officialBrandForHostname(cleanHostname)?.name
+      || brandRules.find(([token]) => token.length >= 4 && cleanHostname.includes(token))?.[1]
       || "No known brand signature";
     return {
       category_id: category[0],
@@ -311,6 +354,7 @@
       .replaceAll("0", "o")
       .replaceAll("1", "l")
       .replaceAll("rn", "m")
+      .replaceAll("vv", "w")
       .replace(/[^a-z0-9]/g, "");
   }
 
@@ -332,32 +376,177 @@
     return previous.at(-1);
   }
 
-  function detectBrandImpersonation(hostname) {
-    const cleanHostname = hostname.toLowerCase().replace(/^www\./u, "").replace(/\.+$/u, "");
+  function analyzeCompanyAuthenticity(value) {
+    const rawInput = String(value || "").trim();
+    const extractedHost = rawInput.includes("://") || rawInput.includes("/")
+      ? parseParts(rawInput.includes("://") ? rawInput : `https://${rawInput}`).hostname
+      : rawInput;
+    const cleanHostname = extractedHost.toLowerCase().replace(/^www\./u, "").replace(/\.+$/u, "");
+    if (!cleanHostname) {
+      return {
+        status: "unverified_domain",
+        brand: null,
+        entered_host: "",
+        registrable_domain: "",
+        official_domains: [],
+        spoof_type: null,
+        matched_token: null,
+      };
+    }
+    if (isIp(cleanHostname)) {
+      return {
+        status: "unverified_domain",
+        brand: null,
+        entered_host: cleanHostname,
+        registrable_domain: cleanHostname,
+        official_domains: [],
+        spoof_type: "ip_host",
+        matched_token: cleanHostname,
+      };
+    }
     const labels = cleanHostname.split(".").filter(Boolean);
     const suffixLength = publicSuffixLength(cleanHostname);
-    if (!labels.length || suffixLength === 0) return null;
-    const registrableDomain = labels.slice(-Math.min(labels.length, suffixLength + 1)).join(".");
-    const registrableLabel = normalizeBrandText(labels.at(-suffixLength - 1) || "");
-    const candidateLabels = [registrableLabel];
-    if (cleanHostname.endsWith(".github.io")) {
-      candidateLabels.push(
-        ...labels.slice(0, -2)
-          .flatMap((subdomain) => subdomain.split(/[-_]/u))
-          .filter(Boolean)
-          .map(normalizeBrandText),
-      );
+    if (!labels.length || suffixLength === 0) {
+      return {
+        status: "unverified_domain",
+        brand: null,
+        entered_host: cleanHostname,
+        registrable_domain: cleanHostname,
+        official_domains: [],
+        spoof_type: null,
+        matched_token: null,
+      };
     }
+    const regCount = Math.min(labels.length, suffixLength + 1);
+    const registrableDomain = labels.slice(-regCount).join(".");
+    const rawDomainLabel = labels.at(-suffixLength - 1) || "";
+    const normalizedLabel = normalizeBrandText(rawDomainLabel);
+    const splitDomainTokens = /[-_]/u.test(rawDomainLabel)
+      ? rawDomainLabel.split(/[-_]/u).filter(Boolean)
+      : [];
+    const subdomainLabels = labels.slice(0, Math.max(0, labels.length - regCount));
 
     for (const [token, displayName, officialDomains] of brandRules) {
-      if (officialDomains.includes(registrableDomain)) continue;
-      const normalizedToken = normalizeBrandText(token);
-      const limit = normalizedToken.length < 6 ? 1 : 2;
-      if (candidateLabels.some((candidate) => editDistance(candidate, normalizedToken, limit) <= limit)) {
-        return displayName;
+      if (officialDomains.some((domain) =>
+        registrableDomain === domain || cleanHostname === domain || cleanHostname.endsWith(`.${domain}`))) {
+        continue;
+      }
+      const normalizedBrand = normalizeBrandText(token);
+      const rawAlphaBrand = token.toLowerCase().replace(/[^a-z0-9]/g, "");
+      const fullLimit = normalizedBrand.length <= 3 ? 0 : (normalizedBrand.length < 6 ? 1 : 2);
+
+      if (normalizedLabel && editDistance(normalizedLabel, normalizedBrand, fullLimit) <= fullLimit) {
+        return {
+          status: "impersonation_detected",
+          brand: displayName,
+          entered_host: cleanHostname,
+          registrable_domain: registrableDomain,
+          official_domains: [...officialDomains],
+          spoof_type: /[-_]/u.test(rawDomainLabel) ? "combo_squatting" : "typosquat_homoglyph",
+          matched_token: rawDomainLabel,
+        };
+      }
+
+      for (const part of splitDomainTokens) {
+        const normPart = normalizeBrandText(part);
+        if (!normPart) continue;
+        if (
+          normPart === normalizedBrand
+          || (normalizedBrand.length >= 6 && normPart.length >= 5 && editDistance(normPart, normalizedBrand, 1) <= 1)
+        ) {
+          return {
+            status: "impersonation_detected",
+            brand: displayName,
+            entered_host: cleanHostname,
+            registrable_domain: registrableDomain,
+            official_domains: [...officialDomains],
+            spoof_type: part.toLowerCase() === rawAlphaBrand ? "combo_squatting" : "typosquat_homoglyph",
+            matched_token: part,
+          };
+        }
+      }
+
+      if (normalizedBrand.length >= 4 && normalizedLabel.length > normalizedBrand.length) {
+        if (normalizedLabel.startsWith(normalizedBrand)) {
+          const remainder = normalizedLabel.slice(normalizedBrand.length);
+          if (comboLures.has(remainder)) {
+            return {
+              status: "impersonation_detected",
+              brand: displayName,
+              entered_host: cleanHostname,
+              registrable_domain: registrableDomain,
+              official_domains: [...officialDomains],
+              spoof_type: "combo_squatting",
+              matched_token: rawDomainLabel,
+            };
+          }
+        }
+        if (normalizedLabel.endsWith(normalizedBrand)) {
+          const remainder = normalizedLabel.slice(0, -normalizedBrand.length);
+          if (comboLures.has(remainder)) {
+            return {
+              status: "impersonation_detected",
+              brand: displayName,
+              entered_host: cleanHostname,
+              registrable_domain: registrableDomain,
+              official_domains: [...officialDomains],
+              spoof_type: "combo_squatting",
+              matched_token: rawDomainLabel,
+            };
+          }
+        }
+      }
+
+      for (const subLabel of subdomainLabels) {
+        const candidates = [subLabel, ...subLabel.split(/[-_]/u).filter(Boolean)];
+        for (const candidate of candidates) {
+          const normCandidate = normalizeBrandText(candidate);
+          if (!normCandidate) continue;
+          if (
+            normCandidate === normalizedBrand
+            || (normalizedBrand.length >= 6 && normCandidate.length >= 5 && editDistance(normCandidate, normalizedBrand, 1) <= 1)
+          ) {
+            return {
+              status: "impersonation_detected",
+              brand: displayName,
+              entered_host: cleanHostname,
+              registrable_domain: registrableDomain,
+              official_domains: [...officialDomains],
+              spoof_type: "subdomain_spoof",
+              matched_token: candidate,
+            };
+          }
+        }
       }
     }
-    return null;
+
+    const official = officialBrandForHostname(cleanHostname);
+    if (official && !(cleanHostname.endsWith(".github.io") && cleanHostname !== "github.io")) {
+      return {
+        status: "verified_official",
+        brand: official.name,
+        entered_host: cleanHostname,
+        registrable_domain: registrableDomain,
+        official_domains: [...(official.domains || [official.domain])],
+        spoof_type: null,
+        matched_token: official.domain,
+      };
+    }
+
+    return {
+      status: "unverified_domain",
+      brand: null,
+      entered_host: cleanHostname,
+      registrable_domain: registrableDomain,
+      official_domains: [],
+      spoof_type: cleanHostname.includes("xn--") ? "idn_punycode" : null,
+      matched_token: null,
+    };
+  }
+
+  function detectBrandImpersonation(hostname) {
+    const authenticity = analyzeCompanyAuthenticity(hostname);
+    return authenticity.status === "impersonation_detected" ? authenticity.brand : null;
   }
 
   function repeatedQueryKeys(value) {
@@ -625,7 +814,15 @@
     return { matched: false, type: null, provenance: null };
   }
 
-  function buildRiskAssessment(features, probability, sourceMatch, impersonatedBrand, trustedBrand, urlCategory) {
+  function buildRiskAssessment(
+    features,
+    probability,
+    sourceMatch,
+    impersonatedBrand,
+    trustedBrand,
+    urlCategory,
+    hostname = "",
+  ) {
     const numericProbability = Number.isFinite(probability) ? clamp(Number(probability), 0, 1) : 0;
     let heuristicScore = 0;
 
@@ -635,6 +832,14 @@
     if (features.has_at) heuristicScore += 12;
     if (features.has_percent) heuristicScore += 8;
     if (features.url_entropy >= 4.5) heuristicScore += 10;
+
+    const cleanHost = String(hostname || "").toLowerCase().replace(/^www\./u, "").replace(/\.+$/u, "");
+    const hostLabels = cleanHost.split(".").filter(Boolean);
+    const leafTld = !isIp(cleanHost) && hostLabels.length > 1 ? hostLabels.at(-1) : "";
+    const hasSuspiciousTld = Boolean(leafTld && suspiciousTlds.has(leafTld));
+    const hasPunycode = cleanHost.includes("xn--");
+    if (hasSuspiciousTld) heuristicScore += 12;
+    if (hasPunycode) heuristicScore += 15;
 
     const keywordCount = keywords.filter((keyword) => features[`keyword_${keyword}`]).length;
     heuristicScore += keywordCount * 8;
@@ -647,6 +852,8 @@
       || features.url_length >= 120
       || features.num_subdomains >= 3
       || features.url_entropy >= 4.5
+      || hasSuspiciousTld
+      || hasPunycode
       || keywordCount >= 2,
     );
     const officialDomainAdjusted = Boolean(
@@ -657,12 +864,26 @@
     const adjustedModelPoints = Math.round(adjustedProbability * 60);
     const officialBrandAdjustment = adjustedModelPoints - modelPoints;
     const brandPoints = impersonatedBrand ? 100 : 0;
-    const score = impersonatedBrand
-      ? 100
-      : clamp(adjustedModelPoints + heuristicScore + brandPoints, 0, 100);
-    const level = impersonatedBrand ? "VERY HIGH" : riskLevelForProbability(adjustedProbability);
+    const rawTotal = adjustedModelPoints + heuristicScore + brandPoints;
+    const score = impersonatedBrand ? 100 : clamp(rawTotal, 0, 100);
+    const cappedStructure = impersonatedBrand
+      ? 0
+      : Math.max(0, score - adjustedModelPoints);
+    const severityRank = { LOW: 0, CAUTION: 1, HIGH: 2, "VERY HIGH": 3 };
+    const probLevel = riskLevelForProbability(adjustedProbability);
+    const scoreLevel = score >= 75 ? "VERY HIGH" : score >= 50 ? "HIGH" : score >= 25 ? "CAUTION" : "LOW";
+    const level = impersonatedBrand
+      ? "VERY HIGH"
+      : (severityRank[scoreLevel] > severityRank[probLevel] ? scoreLevel : probLevel);
     const reasons = buildReasons(features, impersonatedBrand, trustedBrand, officialDomainAdjusted);
+    if (hasPunycode && !reasons.some((entry) => entry.startsWith("IDN punycode hostname"))) {
+      reasons.splice(impersonatedBrand ? 1 : 0, 0, `IDN punycode hostname detected: ${cleanHost}.`);
+    }
+    if (hasSuspiciousTld && !reasons.some((entry) => entry.startsWith("High-risk domain extension"))) {
+      reasons.splice(impersonatedBrand ? 1 : 0, 0, `High-risk domain extension (.${leafTld}) detected.`);
+    }
     if (sourceMatch.matched) reasons.unshift("Matched in reference database.");
+    const trimmedReasons = reasons.slice(0, 5);
     const recommendations = buildRecommendations(level);
     const verdicts = {
       LOW: "No strong URL-only warning was detected.",
@@ -674,10 +895,10 @@
     return {
       risk_score: score,
       risk_score_components: {
-        model: modelPoints,
-        url_structure: heuristicScore,
+        model: impersonatedBrand ? 0 : modelPoints,
+        url_structure: cappedStructure,
         brand: brandPoints,
-        official_brand_adjustment: officialBrandAdjustment,
+        official_brand_adjustment: impersonatedBrand ? 0 : officialBrandAdjustment,
         url_category: 0,
         database: 0,
         total: score,
@@ -685,7 +906,7 @@
       risk_level: level,
       risk_theme: riskThemeForLevel(level),
       verdict: verdicts[level],
-      reasons,
+      reasons: trimmedReasons,
       recommendations,
       available_signals: buildAvailableSignals(
         features,
@@ -791,13 +1012,21 @@
     const includeExperimental = Boolean(options.includeExperimental);
     const features = extractFeatures(url, includeExperimental);
     const modelAssessment = predict(features, thresholds || defaultThresholds);
+    const rawEnsemble = {
+      prediction: modelAssessment.prediction,
+      probability: modelAssessment.probability,
+      risk_level: modelAssessment.risk_level,
+    };
     const sourceMatch = databaseMatch(url, features);
     const hostname = parseParts(url).hostname;
     const parsedUrl = new URL(url);
     const hasUserInfo = Boolean(parsedUrl.username || parsedUrl.password);
     const isVietnameseGovernmentDomain = !hasUserInfo
       && (hostname === "gov.vn" || hostname.endsWith(".gov.vn"));
-    const impersonatedBrand = detectBrandImpersonation(hostname);
+    const companyAuthenticity = analyzeCompanyAuthenticity(url);
+    const impersonatedBrand = companyAuthenticity.status === "impersonation_detected"
+      ? companyAuthenticity.brand
+      : null;
     const trustedBrand = officialBrandForHostname(hostname);
     const urlCategory = classifyUrl(url, sourceMatch.record?.brand || "");
     const ownSite = isSafeWebUrl(url);
@@ -805,11 +1034,9 @@
       ? "gov_vn"
       : sourceMatch.matched
         ? "database_match"
-        : impersonatedBrand
-          ? "brand_rule"
-          : ownSite
-            ? "safeweb_official"
-            : null;
+        : ownSite
+          ? "safeweb_official"
+          : null;
     if (bypassedBy) {
       modelAssessment.probability = 0;
       modelAssessment.models = zeroModelConsensus();
@@ -828,10 +1055,28 @@
       impersonatedBrand,
       trustedBrand,
       urlCategory,
+      hostname,
     );
     if (riskAssessment.official_domain_adjusted) {
       modelAssessment.prediction = "legitimate";
       modelAssessment.risk_level = riskAssessment.risk_level;
+    }
+    if (impersonatedBrand && !sourceMatch.matched && !isVietnameseGovernmentDomain && !ownSite) {
+      modelAssessment.prediction = "phishing";
+      modelAssessment.risk_level = "VERY HIGH";
+      riskAssessment.risk_level = "VERY HIGH";
+      riskAssessment.risk_theme = "danger";
+      riskAssessment.risk_score = 100;
+      riskAssessment.risk_score_components = {
+        model: 0,
+        url_structure: 0,
+        brand: 100,
+        official_brand_adjustment: 0,
+        url_category: 0,
+        database: 0,
+        total: 100,
+      };
+      riskAssessment.verdict = `Potential brand lookalike detected: ${impersonatedBrand}.`;
     }
     if (sourceMatch.matched && !sourceMatch.record) {
       riskAssessment.risk_level = "VERY HIGH";
@@ -882,23 +1127,6 @@
         "This URL uses an official Vietnamese government domain suffix (.gov.vn).",
       ];
     }
-    if (impersonatedBrand) {
-      modelAssessment.prediction = "phishing";
-      modelAssessment.risk_level = "VERY HIGH";
-      riskAssessment.risk_level = "VERY HIGH";
-      riskAssessment.risk_theme = "danger";
-      riskAssessment.risk_score = 100;
-      riskAssessment.risk_score_components = {
-        model: 0,
-        url_structure: 0,
-        brand: 100,
-        official_brand_adjustment: 0,
-        url_category: 0,
-        database: 0,
-        total: 100,
-      };
-      riskAssessment.verdict = `Potential brand lookalike detected: ${impersonatedBrand}.`;
-    }
     if (ownSite) {
       modelAssessment.prediction = "legitimate";
       modelAssessment.risk_level = "LOW";
@@ -920,11 +1148,13 @@
     }
     const modelEnsemble = bypassedBy
       ? { prediction: "legitimate", probability: 0, risk_level: "LOW" }
-      : {
-        prediction: modelAssessment.prediction,
-        probability: modelAssessment.probability,
-        risk_level: modelAssessment.risk_level,
-      };
+      : riskAssessment.official_domain_adjusted
+        ? {
+          prediction: modelAssessment.prediction,
+          probability: modelAssessment.probability,
+          risk_level: modelAssessment.risk_level,
+        }
+        : rawEnsemble;
 
     return {
       url,
@@ -947,6 +1177,7 @@
       model_consensus_bypassed: Boolean(bypassedBy),
       model_consensus_bypass_reason: bypassedBy,
       brand_impersonation: impersonatedBrand,
+      company_authenticity: companyAuthenticity,
       easter_egg: ownSite,
       verification_stages: {
         database: sourceMatch.matched ? "matched" : "checked_no_match",
@@ -959,8 +1190,10 @@
   }
 
   const api = {
+    analyzeCompanyAuthenticity,
     assessUrl,
     classifyUrl,
+    detectBrandImpersonation,
     extractFeatures,
     getPhishingExamples,
     isSafeWebUrl,

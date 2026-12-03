@@ -86,7 +86,7 @@ test("browser SVM classification uses its exported validation threshold", () => 
   assert.equal(assessment.prediction, assessment.probability >= threshold ? "phishing" : "legitimate");
 });
 
-test("lookalike brands bypass model consensus and keep high-risk verdict", () => {
+test("lookalike brands keep real model consensus and enforce high-risk verdict", () => {
   const result = browserModel.assessUrl("https://faceboook.com");
 
   assert.equal(result.brand_impersonation, "Facebook");
@@ -96,9 +96,32 @@ test("lookalike brands bypass model consensus and keep high-risk verdict", () =>
   assert.equal(result.risk_score, 100);
   assert.ok(result.reasons.includes("Potential brand lookalike detected: Facebook."));
   assert.equal(result.available_signals.brand_lookalike, "Warning");
-  assert.equal(result.model_consensus_bypassed, true);
-  assert.equal(result.model_ensemble.probability, 0);
-  assert.equal(result.models.random_forest.probability, 0);
+  assert.equal(result.model_consensus_bypassed, false);
+  assert.ok(result.model_ensemble.probability > 0);
+  assert.equal(Object.keys(result.models).length, 4);
+});
+
+test("fake company typosquats, subdomain spoofs, and *t.com classifications work accurately", () => {
+  const ms = browserModel.classifyUrl("https://www.microsoft.com", "Microsoft");
+  assert.equal(ms.category_id, "general");
+  assert.equal(ms.brand, "Microsoft");
+
+  const shortener = browserModel.classifyUrl("https://t.co/abc123");
+  assert.equal(shortener.category_id, "url_shortener");
+
+  for (const [url, expectedBrand, expectedSpoof] of [
+    ["http://micros0ft-career-portal.xyz/login", "Microsoft", "typosquat_homoglyph"],
+    ["https://paypa1-company-verify.top/auth", "PayPal", "typosquat_homoglyph"],
+    ["https://apple.support-verify-account.com", "Apple", "subdomain_spoof"],
+  ]) {
+    const assessment = browserModel.assessUrl(url);
+    assert.equal(assessment.brand_impersonation, expectedBrand);
+    assert.equal(assessment.company_authenticity.status, "impersonation_detected");
+    assert.equal(assessment.company_authenticity.spoof_type, expectedSpoof);
+    assert.equal(assessment.risk_level, "VERY HIGH");
+    assert.equal(assessment.risk_score, 100);
+    assert.notEqual(assessment.url_category.category_id, "url_shortener");
+  }
 });
 
 test("neutral brand and TLD signals do not raise the legitimate DivineSkins URL", () => {
@@ -557,12 +580,16 @@ test("result states, recommendations, and .gov.vn model bypass render in all lan
     assert.equal(elementMap.get("#identity-government").textContent, dictionary.identityOfficialGovernment);
     assert.equal(elementMap.get("#identity-domain").textContent, "dichvucong.gov.vn");
     const modelCards = elementMap.get("#model-consensus").items;
-    assert.equal(modelCards.length, 3);
+    assert.equal(modelCards.length, 4);
     assert.deepEqual(
       modelCards.map((card) => card.items[2]?.textContent),
-      Array(3).fill(`0% ${dictionary.phishingRisk}`),
+      Array(4).fill(`0% ${dictionary.phishingRisk}`),
     );
   }
+
+  const ipAssessment = browserModel.assessUrl("http://185.220.101.1/admin");
+  context.renderResult(ipAssessment, "en");
+  assert.equal(elementMap.get("#identity-domain").textContent, "185.220.101.1");
 
   await elementMap.get("#database-toggle").listeners.click();
   const databaseRows = elementMap.get("#database-rows");

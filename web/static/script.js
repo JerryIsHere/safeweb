@@ -1,5 +1,6 @@
 const translations = window.safewebTranslations || { en: {} };
 const {
+  analyzeCompanyAuthenticity,
   assessUrl,
   classifyUrl,
   getPhishingExamples,
@@ -46,6 +47,13 @@ function setTranslatedAttributes(element, declarations, language) {
   });
 }
 
+function isBrowserModelReady() {
+  return Boolean(
+    window.safewebModel?.trees?.length
+    || window.safewebModel?.models?.random_forest?.trees?.length,
+  );
+}
+
 function applyLanguage(language) {
   const locale = supportedLanguages.includes(language) ? language : "en";
   document.documentElement.lang = locale;
@@ -59,7 +67,7 @@ function applyLanguage(language) {
   languageCode.textContent = locale.toUpperCase();
   const modelState = document.querySelector(".model-state");
   if (modelState) {
-    const stateKey = window.safewebModel?.trees?.length
+    const stateKey = isBrowserModelReady()
       ? "modelReady"
       : modelLoadFailed
         ? "modelLoadFailed"
@@ -93,7 +101,7 @@ function applyLanguage(language) {
 }
 
 function loadBrowserModel() {
-  if (window.safewebModel?.trees?.length) {
+  if (isBrowserModelReady()) {
     setModelData(window.safewebModel);
     return Promise.resolve();
   }
@@ -237,6 +245,13 @@ function translateExplanation(explanation, language) {
       const keywordSuffix = explanation.replace(/^Suspicious keywords detected:\s*/, "").replace(/\.$/, "");
       return translation("signalKeywords", language).replace("{keywords}", keywordSuffix);
     }
+    const suspiciousTld = explanation.match(/^High-risk domain extension \(\.([^)]+)\) detected\.$/);
+    if (suspiciousTld) {
+      return translation("signalSuspiciousTld", language).replace("{tld}", suspiciousTld[1]);
+    }
+    if (explanation.startsWith("IDN punycode hostname detected:")) {
+      return translation("signalPunycode", language);
+    }
     if (explanation.startsWith("No strong URL-only signals")) return translation("signalNone", language);
   }
 
@@ -296,13 +311,20 @@ function translateBackendText(text, language = currentLanguage) {
     "This URL uses an official Vietnamese government domain suffix (.gov.vn).": "recommendationGovVn1",
     "This assessment uses only URL text and local model features. Domain age, DNS status, reputation feeds, and page content are not checked unless a trusted client-side source is available.": "disclaimer",
     "This is a dataset-backed risk assessment, not proof that a destination is safe or malicious.": "disclaimer",
+    "Official Vietnamese government domain (.gov.vn) recognized.": "signalGovVnOfficial",
   };
+  const brandMatch = verbatimText.match(/^Potential brand lookalike detected: (.+)\.$/);
+  if (brandMatch) {
+    return translation("signalBrandLookalike", language).replace("{brand}", brandMatch[1]);
+  }
   return translation(textKeys[verbatimText] || verbatimText, language);
 }
 
 function renderResult(result, language = currentLanguage) {
   const level = result.risk_level || "LOW";
-  document.querySelector(".analysis-grid").hidden = false;
+  const analysisGrid = document.querySelector(".analysis-grid");
+  analysisGrid.hidden = false;
+  analysisGrid.dataset.hasLive = result.live_inspection ? "true" : "false";
   document.body.classList.add("has-result");
   document.body.dataset.riskState = riskTheme(level);
   const verdictState = result.easter_egg
@@ -386,7 +408,10 @@ function renderResult(result, language = currentLanguage) {
   ];
   sourceLabels.forEach(([name, key]) => {
     const badge = document.createElement("span");
-    badge.className = `source-pill${name === "database" && result.database_match?.matched ? " matched" : ""}`;
+    const matchVariant = name === "database" && result.database_match?.matched
+      ? (result.direct_database_verdict?.label === "Benign" ? " matched-safe" : " matched")
+      : "";
+    badge.className = `source-pill${matchVariant}`;
     badge.textContent = translation(key, language);
     sources.append(badge);
   });
@@ -398,6 +423,7 @@ function renderResult(result, language = currentLanguage) {
   }
 
   renderModelConsensus(result, language);
+  renderCompanyAuthenticity(result, language);
   renderDirectVerdict(result, language);
   renderUrlIntelligence(result, language);
   renderEasterEgg(result, language);
@@ -493,9 +519,10 @@ function renderModelConsensus(result, language) {
   const modelNames = {
     gradient_boosting: "Gradient Boosting",
     random_forest: "Random Forest",
+    svm: language === "vi" ? "Máy vectơ hỗ trợ (SVM)" : "Support Vector Machine (SVM)",
     logistic_regression: language === "vi" ? "Hồi quy Logistic" : "Logistic Regression",
   };
-  const displayOrder = ["gradient_boosting", "random_forest", "logistic_regression"];
+  const displayOrder = ["gradient_boosting", "random_forest", "svm", "logistic_regression"];
   const panel = document.querySelector("#model-consensus");
   panel.replaceChildren();
   displayOrder.forEach((name) => {
@@ -542,6 +569,98 @@ function renderModelConsensus(result, language) {
       : `${brandOverrideText || officialDomainText}${ensembleText}`;
 }
 
+function renderCompanyAuthenticity(result, language = currentLanguage) {
+  const panel = document.querySelector("#company-authenticity-card");
+  if (!panel) return;
+  if (result.easter_egg) {
+    panel.hidden = true;
+    return;
+  }
+  const auth = result.company_authenticity
+    || (typeof analyzeCompanyAuthenticity === "function" && result.url
+      ? analyzeCompanyAuthenticity(result.url)
+      : null);
+  if (!auth || (auth.status === "unverified_domain" && !auth.spoof_type)) {
+    panel.hidden = true;
+    return;
+  }
+
+  panel.hidden = false;
+  const titleEl = document.querySelector("#company-card-title");
+  const pillEl = document.querySelector("#company-status-pill");
+  const summaryEl = document.querySelector("#company-card-summary");
+  const compareEl = document.querySelector("#company-domain-compare");
+  compareEl.replaceChildren();
+
+  const makeCompareBox = (caption, value, variant) => {
+    const box = document.createElement("div");
+    box.className = `domain-compare-box ${variant}`;
+    const label = document.createElement("span");
+    label.className = "domain-compare-label";
+    label.textContent = caption;
+    const hostCode = document.createElement("code");
+    hostCode.className = "domain-compare-value";
+    hostCode.textContent = value;
+    box.append(label, hostCode);
+    return box;
+  };
+
+  if (auth.status === "verified_official") {
+    panel.className = "company-card company-safe";
+    titleEl.textContent = translation("companyVerifiedTitle", language).replace("{brand}", auth.brand);
+    pillEl.className = "company-status-pill pill-safe";
+    pillEl.textContent = translation("companyStatusOfficial", language);
+    summaryEl.textContent = translation("companySummaryOfficial", language).replace("{brand}", auth.brand);
+    compareEl.append(
+      makeCompareBox(translation("companyScannedHostLabel", language), auth.entered_host, "box-safe"),
+      makeCompareBox(
+        translation("companyOfficialDomainLabel", language).replace("{brand}", auth.brand),
+        (auth.official_domains || [auth.registrable_domain]).join(" · "),
+        "box-official",
+      ),
+    );
+    return;
+  }
+
+  if (auth.status === "impersonation_detected") {
+    panel.className = "company-card company-danger";
+    titleEl.textContent = translation("companyImpersonationTitle", language).replace("{brand}", auth.brand);
+    pillEl.className = "company-status-pill pill-danger";
+    pillEl.textContent = translation("companyStatusImpersonation", language);
+    const summaryKey = auth.spoof_type === "subdomain_spoof"
+      ? "companySummarySubdomain"
+      : auth.spoof_type === "combo_squatting"
+        ? "companySummaryCombo"
+        : "companySummaryTyposquat";
+    summaryEl.textContent = translation(summaryKey, language)
+      .replace("{brand}", auth.brand)
+      .replace("{token}", auth.matched_token || auth.entered_host)
+      .replace("{domain}", auth.registrable_domain);
+    compareEl.append(
+      makeCompareBox(translation("companyScannedHostLabel", language), auth.entered_host, "box-danger"),
+      makeCompareBox(
+        translation("companyOfficialDomainLabel", language).replace("{brand}", auth.brand),
+        (auth.official_domains || []).join(" · "),
+        "box-official",
+      ),
+    );
+    return;
+  }
+
+  panel.className = "company-card company-warn";
+  titleEl.textContent = translation("companyWarningHostTitle", language);
+  pillEl.className = "company-status-pill pill-warn";
+  pillEl.textContent = translation("companyStatusSuspiciousHost", language);
+  summaryEl.textContent = translation(
+    auth.spoof_type === "ip_host" ? "companySummaryIpHost" : "companySummaryPunycode",
+    language,
+  );
+  compareEl.append(
+    makeCompareBox(translation("companyScannedHostLabel", language), auth.entered_host, "box-warn"),
+    makeCompareBox(translation("companyActualRootLabel", language), auth.registrable_domain, "box-neutral"),
+  );
+}
+
 function renderIdentity(result, language) {
   let url;
   try {
@@ -549,7 +668,9 @@ function renderIdentity(result, language) {
   } catch {
     return;
   }
-  const hostname = url.hostname.toLowerCase().replace(/^www\./u, "");
+  const hostname = url.hostname.toLowerCase().replace(/^www\./u, "").replace(/^\[|\]$/gu, "");
+  const isIpv4 = /^\d{1,3}(?:\.\d{1,3}){3}$/.test(hostname);
+  const isIpv6 = hostname.includes(":");
   const labels = hostname.split(".");
   const multiLabelSuffixes = new Set([
     "gov.vn", "com.vn", "co.uk", "org.uk", "ac.uk", "gov.uk", "com.au",
@@ -557,11 +678,13 @@ function renderIdentity(result, language) {
     "com.cn", "com.sg", "com.tw", "co.in", "co.za",
   ]);
   const suffix = labels.slice(-2).join(".");
-  const rootDomain = labels.length > 2 && multiLabelSuffixes.has(suffix)
-    ? labels.slice(-3).join(".")
-    : suffix;
+  const rootDomain = (isIpv4 || isIpv6)
+    ? hostname
+    : labels.length > 2 && multiLabelSuffixes.has(suffix)
+      ? labels.slice(-3).join(".")
+      : suffix;
   const directLabel = result.direct_database_verdict?.label;
-  const governmentDomain = hostname === "gov.vn" || hostname.endsWith(".gov.vn");
+  const governmentDomain = !isIpv4 && !isIpv6 && (hostname === "gov.vn" || hostname.endsWith(".gov.vn"));
   document.querySelector("#identity-domain").textContent = rootDomain || hostname;
   document.querySelector("#identity-https").textContent = translation(
     url.protocol === "https:" ? "identityHttpsActive" : "identityHttpOnly",
@@ -593,21 +716,32 @@ function renderDirectVerdict(result, language) {
     language,
   );
   document.querySelector("#database-verdict-note").textContent = `${translation("directDatabaseModelNote", language)}${record ? "" : ` ${translation("directMetadataUnavailable", language)}`}`;
+  const categoryKey = record?.category_id ? `categories.${record.category_id}` : "";
+  const localizedCategory = categoryKey ? translation(categoryKey, language) : "";
+  const displayCategory = localizedCategory && localizedCategory !== categoryKey
+    ? localizedCategory
+    : (record?.category || translation("notRecorded", language));
+  const tierKeys = { Gold: "tierGold", Silver: "tierSilver", Bronze: "tierBronze" };
+  const displayTier = record?.tier
+    ? (tierKeys[record.tier] ? translation(tierKeys[record.tier], language) : record.tier)
+    : translation("notRecorded", language);
   const labels = [
     [translation("databaseMetaDetected", language), record?.detected_at || translation("notRecorded", language)],
-    [translation("databaseMetaTier", language), record?.tier || translation("notRecorded", language)],
-    [translation("databaseMetaCategory", language), record?.category || translation("notRecorded", language)],
+    [translation("databaseMetaTier", language), displayTier],
+    [translation("databaseMetaCategory", language), displayCategory],
     [translation("databaseMetaBrand", language), record?.brand || translation("notRecorded", language)],
     [translation("databaseMetaProvider", language), record?.provider || translation("notRecorded", language)],
   ];
   const details = document.querySelector("#database-meta");
   details.replaceChildren();
   labels.forEach(([name, value]) => {
+    const group = document.createElement("div");
     const term = document.createElement("dt");
     const description = document.createElement("dd");
     term.textContent = name;
     description.textContent = value;
-    details.append(term, description);
+    group.append(term, description);
+    details.append(group);
   });
 }
 
@@ -667,14 +801,20 @@ async function loadDatabaseRecords() {
           if (hostname.startsWith("www.")) hostname = hostname.slice(4);
           const path = parts.pathname.replace(/\/+$/u, "");
           const urlKey = `${hostname}${path}?${parts.search.slice(1)}`.replace(/\?$/u, "");
+          const effectiveCategory = categoryId === "url_shortener" && typeof classifyUrl === "function"
+            ? classifyUrl(url)
+            : null;
+          const resolvedCategoryId = effectiveCategory ? effectiveCategory.category_id : categoryId;
           return {
             url,
             url_key: urlKey,
             label: label === 1 ? "Phishing" : "Benign",
             detected_at: detectedAt,
             tier: tier ? tier[0].toUpperCase() + tier.slice(1) : "",
-            category_id: categoryId,
-            category: payload.categories?.[categoryId] || categoryId,
+            category_id: resolvedCategoryId,
+            category: effectiveCategory
+              ? effectiveCategory.category
+              : (payload.categories?.[resolvedCategoryId] || resolvedCategoryId),
             provider,
             brand,
             key_features: {
@@ -1024,7 +1164,9 @@ function resetResult() {
   latestResult = null;
   latestEnteredUrl = null;
   latestNormalizedUrl = null;
-  document.querySelector(".analysis-grid").hidden = true;
+  const analysisGrid = document.querySelector(".analysis-grid");
+  analysisGrid.hidden = true;
+  analysisGrid.dataset.hasLive = "false";
   document.body.classList.remove("has-result");
   input.value = "";
   document.body.removeAttribute("data-verdict-state");
@@ -1056,6 +1198,7 @@ function resetResult() {
   document.querySelector("#ensemble-summary").textContent = translation("awaitingAnalysis");
   document.querySelector("#signal-count").textContent = "0";
   document.querySelector("#database-verdict").hidden = true;
+  document.querySelector("#company-authenticity-card").hidden = true;
   document.querySelector("#url-intelligence").hidden = true;
   document.querySelector("#easter-egg-card").hidden = true;
   document.querySelector("#counterexample-card").hidden = true;
@@ -1065,20 +1208,19 @@ function resetResult() {
   setMessage(null);
 }
 
+[...document.querySelectorAll(".example-chip")].forEach((chip) => {
+  chip.addEventListener("click", () => {
+    const exampleUrl = chip.dataset.exampleUrl;
+    if (!exampleUrl) return;
+    input.value = exampleUrl;
+    form.requestSubmit();
+  });
+});
+
 languageSwitcher.addEventListener("click", () => openLanguageDialog(languageSwitcher));
 document.querySelector("#theme-switcher").addEventListener("click", cycleTheme);
 document.querySelector("#reset-result").addEventListener("click", resetResult);
 document.querySelector("#database-toggle").addEventListener("click", showDatabaseExplorer);
-document.querySelector("#report-toggle").addEventListener("click", () => {
-  if (latestNormalizedUrl) {
-    const reportUrl = new URL(latestNormalizedUrl);
-    reportUrl.search = "";
-    reportUrl.hash = "";
-    document.querySelector("#report-url").value = reportUrl.href;
-  }
-  document.querySelector("#report-section").scrollIntoView({ behavior: "smooth", block: "start" });
-  document.querySelector("#report-url").focus({ preventScroll: true });
-});
 document.querySelector("#database-close").addEventListener("click", () => {
   document.querySelector("#database-explorer").hidden = true;
 });
@@ -1107,44 +1249,6 @@ document.querySelector("#screenshot-toggle").addEventListener("change", (event) 
   document.querySelector("#screenshot-frame").hidden = !visible;
   image.hidden = !visible || !image.complete || image.naturalWidth === 0;
   skeleton.hidden = !visible || image.complete && image.naturalWidth > 0;
-});
-const reportForm = document.querySelector("#report-form");
-const reportDownloadLink = document.querySelector("#report-download-link");
-reportForm.addEventListener("input", () => {
-  if (reportDownloadLink.href.startsWith("blob:")) URL.revokeObjectURL(reportDownloadLink.href);
-  reportDownloadLink.hidden = true;
-  document.querySelector("#report-status").textContent = "";
-});
-reportForm.addEventListener("submit", (event) => {
-  event.preventDefault();
-  const reportUrl = document.querySelector("#report-url").value.trim();
-  const payload = {
-    product: "SafeWeb",
-    version: "2.4.1",
-    submitted_at: new Date().toISOString(),
-    url: reportUrl,
-    report_type: document.querySelector("#report-type").value,
-    details: document.querySelector("#report-details").value.trim(),
-    contact_email: document.querySelector("#report-contact").value.trim() || null,
-    assessment: (() => {
-      if (!latestResult) return null;
-      try {
-        const reported = new URL(reportUrl);
-        const assessed = new URL(latestResult.url);
-        return reported.origin === assessed.origin && reported.pathname === assessed.pathname
-          ? { prediction: latestResult.prediction, risk_level: latestResult.risk_level }
-          : null;
-      } catch {
-        return null;
-      }
-    })(),
-  };
-  const file = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
-  reportDownloadLink.href = URL.createObjectURL(file);
-  reportDownloadLink.download = `safeweb-report-${new Date().toISOString().slice(0, 10)}.json`;
-  reportDownloadLink.textContent = translation("reportDownloadLink");
-  reportDownloadLink.hidden = false;
-  document.querySelector("#report-status").textContent = translation("reportReady");
 });
 languageOptions.forEach((option) => {
   option.addEventListener("click", () => selectLanguage(option.dataset.language));

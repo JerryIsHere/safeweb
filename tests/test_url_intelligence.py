@@ -1,4 +1,8 @@
-from src.url_intelligence import classify_url, detect_brand_impersonation
+from src.url_intelligence import (
+    analyze_company_authenticity,
+    classify_url,
+    detect_brand_impersonation,
+)
 
 
 def test_classify_url_identifies_hosting_category_and_brand() -> None:
@@ -45,3 +49,30 @@ def test_github_pages_hosting_suffix_is_not_a_github_lookalike() -> None:
 
 def test_classification_exposes_lookalike_brand_hint() -> None:
     assert classify_url("https://faceboook.com")["brand"] == "Facebook"
+
+
+def test_fake_company_hyphenated_and_subdomain_spoofs_are_detected() -> None:
+    for url, expected_brand, expected_spoof in (
+        ("http://micros0ft-career-portal.xyz/login", "Microsoft", "typosquat_homoglyph"),
+        ("https://paypa1-company-verify.top/auth", "PayPal", "typosquat_homoglyph"),
+        ("https://apple.support-verify-account.com", "Apple", "subdomain_spoof"),
+        ("https://microsoft-careers-portal.com/apply", "Microsoft", "combo_squatting"),
+    ):
+        assert detect_brand_impersonation(url) == expected_brand
+        auth = analyze_company_authenticity(url)
+        assert auth["status"] == "impersonation_detected"
+        assert auth["brand"] == expected_brand
+        assert auth["spoof_type"] == expected_spoof
+
+
+def test_domains_ending_in_t_dot_com_are_not_misclassified_as_shorteners() -> None:
+    ms = classify_url("https://www.microsoft.com", impersonated_brand="Microsoft")
+    assert ms["category_id"] == "general"
+    assert ms["brand"] == "Microsoft"
+
+    spoof = classify_url("https://apple.support-verify-account.com")
+    assert spoof["category_id"] == "general"
+    assert spoof["brand"] == "Apple"
+
+    short = classify_url("https://t.co/xyz123")
+    assert short["category_id"] == "url_shortener"
