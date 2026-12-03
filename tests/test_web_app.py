@@ -26,8 +26,8 @@ def test_home_page_renders_model_state() -> None:
     assert b'id="live-results"' in response.data
     assert b'id="risk-score-breakdown"' in response.data
     assert b'id="score-value"' not in response.data
-    assert b"?v=2.4.1" in response.data
-    assert b"web-inspection.js?v=2.4.1" in response.data
+    assert b"?v=v3-pipeline" in response.data
+    assert b"web-inspection.js?v=v3-pipeline" in response.data
     assert b"SafeWeb v2.4.1" in response.data
     assert b"safeweb-api-url" not in response.data
     assert b"model-data.js" not in response.data

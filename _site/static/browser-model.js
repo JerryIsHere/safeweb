@@ -80,6 +80,32 @@
     "xyz", "top", "icu", "vip", "click", "buzz", "work", "loan",
     "cfd", "sbs", "rest", "tk", "ml", "ga", "cf", "gq",
   ]);
+  const assetTheftKeywords = new Set([
+    "login", "signin", "verify", "verification", "otp", "bank", "banking",
+    "payment", "wallet", "account", "password", "confirm", "billing",
+    "card", "nhanthuong", "vayvon", "trungthuong", "xacminh", "baomat",
+    "tuyendung", "auth", "secure", "security", "portal",
+  ]);
+  const sharedHostingExceptions = new Set([
+    "bit.ly", "tinyurl.com", "t.co", "goo.gl", "rb.gy", "cutt.ly",
+    "is.gd", "rebrand.ly", "shorturl.at", "s.id",
+    "sites.google.com", "github.io", "vercel.app", "netlify.app",
+    "pages.dev", "firebaseapp.com", "web.app", "herokuapp.com",
+    "onrender.com", "glitch.me", "blogspot.com", "wordpress.com",
+    "weebly.com", "wixsite.com", "ngrok.io", "ngrok-free.app",
+    "trycloudflare.com", "forms.gle", "docs.google.com",
+    "forms.office.com", "typeform.com", "jotform.com", "tally.so",
+  ]);
+  const trustedRoots = new Set([
+    "youtube.com", "google.com", "github.com", "microsoft.com",
+    "apple.com", "facebook.com", "paypal.com", "amazon.com",
+    "tiktok.com", "instagram.com", "linkedin.com", "netflix.com",
+    "vietcombank.com.vn", "vietinbank.vn", "bidv.com.vn", "vpbank.com.vn",
+    "sacombank.com.vn", "techcombank.com.vn", "agribank.com.vn",
+    "mbbank.com.vn", "tpb.vn", "acb.com.vn", "vnpay.vn",
+    "zalopay.vn", "momo.vn", "shopee.vn", "lazada.vn", "tiki.vn",
+    "vnexpress.net", "thanhnien.vn", "tuoitre.vn", "dantri.com.vn",
+  ]);
   const comboLures = new Set([
     "login", "signin", "verify", "verification", "support", "security",
     "secure", "account", "portal", "career", "careers", "hr", "recruit",
@@ -108,6 +134,62 @@
       if (officialDomain) return { name, domain: officialDomain, domains };
     }
     return null;
+  }
+
+  function registrableDomain(hostname) {
+    const clean = hostname.toLowerCase();
+    const labels = clean.replace(/^www\./u, "").replace(/\.+$/u, "").split(".").filter(Boolean);
+    if (!labels.length) return clean;
+    if (isIp(clean)) return clean;
+    const suffixLength = publicSuffixLength(clean);
+    const registrableLength = Math.min(labels.length, suffixLength + 1);
+    return labels.slice(-registrableLength).join(".");
+  }
+
+  function isSharedHostingException(hostname) {
+    const clean = hostname.toLowerCase().replace(/^www\./u, "").replace(/\.+$/u, "");
+    return [...sharedHostingExceptions].some((domain) =>
+      clean === domain || clean.endsWith(`.${domain}`));
+  }
+
+  function trustedKnowledgePrior(url, hostname) {
+    const clean = hostname.toLowerCase().replace(/^www\./u, "").replace(/\.+$/u, "");
+    const root = registrableDomain(clean);
+    const official = officialBrandForHostname(clean);
+    const isGovernment = clean === "gov.vn" || clean.endsWith(".gov.vn");
+    const isEducation = clean === "edu.vn" || clean.endsWith(".edu.vn");
+    const trustedRoot = trustedRoots.has(root) || trustedRoots.has(clean);
+    if (isGovernment || isEducation || (!isSharedHostingException(clean) && (trustedRoot || official))) {
+      return { kind: "safe", root, official, isGovernment, isEducation };
+    }
+    if (isSharedHostingException(clean)) return { kind: "review", root, official: null, isGovernment: false, isEducation: false };
+    return { kind: "none", root, official: null, isGovernment: false, isEducation: false };
+  }
+
+  function assetTheftGate(url, hostname, companyAuthenticity, sourceMatch) {
+    const clean = hostname.toLowerCase().replace(/^www\./u, "").replace(/\.+$/u, "");
+    const prior = trustedKnowledgePrior(url, clean);
+    if (prior.kind === "safe") {
+      return { triggered: false, keywords: [], prior };
+    }
+    const parsed = new URL(url);
+    const searchable = `${clean} ${parsed.pathname || ""} ${parsed.search || ""}`.toLowerCase();
+    const keywords = [...assetTheftKeywords].filter((keyword) => searchable.includes(keyword));
+    const hasSuspiciousTld = suspiciousTlds.has(clean.split(".").at(-1));
+    const technicalLure = Boolean(
+      parsed.username
+      || parsed.password
+      || isIp(clean)
+      || /%[0-9a-f]{2}/iu.test(url)
+      || (hasSuspiciousTld && (keywords.length > 0 || companyAuthenticity.status === "impersonation_detected"))
+    );
+    const impersonation = companyAuthenticity.status === "impersonation_detected";
+    const databasePhishing = Boolean(
+      sourceMatch?.matched
+      && (sourceMatch.record?.label !== "Benign")
+    );
+    const triggered = impersonation || keywords.length > 0 || technicalLure || databasePhishing;
+    return { triggered, keywords, technicalLure, impersonation, databasePhishing, prior };
   }
 
   function clamp(value, minimum, maximum) {
@@ -757,7 +839,7 @@
       url_structure: structuralWarning ? "Warning" : "Checked",
       hostname_checks: hostWarning ? "Warning" : "Checked",
       keyword_scan: hasKeyword ? "Warning" : "Checked",
-      phishvn_database: databaseMatch.matched ? "Database match" : "Checked",
+      phishvn_database: databaseMatch.matched ? "Risk prior" : "Checked",
       brand_lookalike: impersonatedBrand ? "Warning" : "Checked",
       official_brand_domain: trustedBrand ? "Verified brand domain" : "Not checked",
       url_category: urlCategory ? "Informational only" : "Not checked",
@@ -784,7 +866,7 @@
       return {
         matched: true,
         type: "exact_url",
-        provenance: "Matched in reference database",
+        provenance: "Silent calibration prior",
         record,
       };
     }
@@ -792,7 +874,7 @@
       return {
         matched: true,
         type: "exact_url",
-        provenance: "Matched in reference database",
+        provenance: "Silent calibration prior",
         record: recordsByUrl.get(key) || recordsByHost.get(hostname) || null,
       };
     }
@@ -800,7 +882,7 @@
       return {
         matched: true,
         type: "known_phishing_host",
-        provenance: "Matched in reference database",
+        provenance: "Silent calibration prior",
         record: recordsByHost.get(hostname) || null,
       };
     }
@@ -809,7 +891,7 @@
       .map((name) => Number(features[name] ?? features[`phishvn_${name}`] ?? 0).toFixed(5))
       .join(",");
     if (database.knownPhishingFeatureSignatures?.includes(signature)) {
-      return { matched: true, type: "feature_signature", provenance: "Matched in reference database" };
+      return { matched: true, type: "feature_signature", provenance: "Silent calibration prior" };
     }
     return { matched: false, type: null, provenance: null };
   }
@@ -882,7 +964,7 @@
     if (hasSuspiciousTld && !reasons.some((entry) => entry.startsWith("High-risk domain extension"))) {
       reasons.splice(impersonatedBrand ? 1 : 0, 0, `High-risk domain extension (.${leafTld}) detected.`);
     }
-    if (sourceMatch.matched) reasons.unshift("Matched in reference database.");
+    if (sourceMatch.matched) reasons.unshift("Risk indicators support a silent calibration prior.");
     const trimmedReasons = reasons.slice(0, 5);
     const recommendations = buildRecommendations(level);
     const verdicts = {
@@ -952,14 +1034,12 @@
     }
     const forest = model.models.random_forest.trees;
     const boosting = model.models.gradient_boosting;
-    const svm = model.models.svm;
     const logistic = model.models.logistic_regression;
     const probabilities = {
       random_forest: treeOutput(forest, features) / forest.length,
       gradient_boosting: sigmoid(
         boosting.initialRawScore + boosting.learningRate * treeOutput(boosting.trees, features),
       ),
-      svm: sigmoid(-(svm.calibrationA * scaledDecision(features, svm) + svm.calibrationB)),
       logistic_regression: sigmoid(scaledDecision(features, logistic)),
     };
     return probabilities;
@@ -967,13 +1047,12 @@
 
   function predict(features, thresholds = defaultThresholds) {
     const models = modelProbabilities(features);
-    const probability = Object.values(models).reduce((sum, value) => sum + value, 0) / 4;
+    const probability = Object.values(models).reduce((sum, value) => sum + value, 0) / 3;
     const prediction = probability > 0.5 ? "phishing" : "legitimate";
     const riskLevel = riskLevelForProbability(probability, thresholds);
     const assessments = Object.fromEntries(Object.entries(models).map(([name, score]) => {
-      const modelThreshold = name === "svm" ? model.models.svm.decisionThreshold ?? 0.5 : 0.5;
       return [name, {
-        prediction: score >= modelThreshold ? "phishing" : "legitimate",
+        prediction: score >= 0.5 ? "phishing" : "legitimate",
         probability: score,
         risk_level: riskLevelForProbability(score, thresholds),
       }];
@@ -985,7 +1064,6 @@
     return {
       random_forest: { prediction: "legitimate", probability: 0, risk_level: "LOW" },
       gradient_boosting: { prediction: "legitimate", probability: 0, risk_level: "LOW" },
-      svm: { prediction: "legitimate", probability: 0, risk_level: "LOW" },
       logistic_regression: { prediction: "legitimate", probability: 0, risk_level: "LOW" },
     };
   }
@@ -1030,23 +1108,14 @@
     const trustedBrand = officialBrandForHostname(hostname);
     const urlCategory = classifyUrl(url, sourceMatch.record?.brand || "");
     const ownSite = isSafeWebUrl(url);
-    const bypassedBy = isVietnameseGovernmentDomain
-      ? "gov_vn"
-      : sourceMatch.matched
-        ? "database_match"
-        : ownSite
-          ? "safeweb_official"
-          : null;
+    const silentPrior = trustedKnowledgePrior(url, hostname);
+    const assetGate = assetTheftGate(url, hostname, companyAuthenticity, sourceMatch);
+    const bypassedBy = null;
     if (bypassedBy) {
       modelAssessment.probability = 0;
       modelAssessment.models = zeroModelConsensus();
       modelAssessment.prediction = "legitimate";
       modelAssessment.risk_level = "LOW";
-    }
-    if (sourceMatch.matched) {
-      const recordLabel = sourceMatch.record?.label;
-      modelAssessment.prediction = recordLabel === "Benign" ? "legitimate" : "phishing";
-      modelAssessment.risk_level = recordLabel === "Benign" ? "LOW" : "VERY HIGH";
     }
     const riskAssessment = buildRiskAssessment(
       features,
@@ -1078,33 +1147,36 @@
       };
       riskAssessment.verdict = `Potential brand lookalike detected: ${impersonatedBrand}.`;
     }
-    if (sourceMatch.matched && !sourceMatch.record) {
-      riskAssessment.risk_level = "VERY HIGH";
-      riskAssessment.risk_theme = "danger";
-      riskAssessment.risk_score = 100;
+    if (silentPrior.kind === "safe" && !assetGate.triggered) {
+      modelAssessment.prediction = "legitimate";
+      modelAssessment.risk_level = "LOW";
+      modelAssessment.probability = 0;
+      modelAssessment.models = zeroModelConsensus();
+      riskAssessment.risk_level = "LOW";
+      riskAssessment.risk_theme = "safe";
+      riskAssessment.risk_score = 0;
       riskAssessment.risk_score_components = {
         model: 0,
         url_structure: 0,
         brand: 0,
         official_brand_adjustment: 0,
         url_category: 0,
-        database: 100,
-        total: 100,
+        database: 0,
+        total: 0,
       };
-      riskAssessment.verdict = "Direct database result: confirmed phishing host or signature.";
+      riskAssessment.verdict = isVietnameseGovernmentDomain
+        ? "Official Vietnamese government domain (.gov.vn) recognized."
+        : "The official domain has high trust; the URL structure shows no brand impersonation or asset-theft behavior.";
+      riskAssessment.reasons = [
+        isVietnameseGovernmentDomain
+          ? "Official Vietnamese government domain (.gov.vn) has high trust; the URL structure shows no brand impersonation or asset-theft behavior."
+          : "Tên miền chính thức có độ tin cậy cao, cấu trúc URL không có dấu hiệu giả mạo thương hiệu hoặc chiếm đoạt tài sản.",
+      ];
     }
-    if (sourceMatch.record) {
-      riskAssessment.risk_level = sourceMatch.record.label === "Benign" ? "LOW" : "VERY HIGH";
-      riskAssessment.risk_theme = sourceMatch.record.label === "Benign" ? "safe" : "danger";
-      riskAssessment.risk_score = sourceMatch.record.label === "Benign" ? 0 : 100;
-      riskAssessment.risk_score_components = sourceMatch.record.label === "Benign"
-        ? { model: 0, url_structure: 0, brand: 0, official_brand_adjustment: 0, url_category: 0, database: 0, total: 0 }
-        : { model: 0, url_structure: 0, brand: 0, official_brand_adjustment: 0, url_category: 0, database: 100, total: 100 };
-      riskAssessment.verdict = sourceMatch.record.label === "Benign"
-        ? "Direct database result: verified benign URL."
-        : "Direct database result: confirmed phishing URL.";
-    }
-    if (isVietnameseGovernmentDomain) {
+    if (!assetGate.triggered && silentPrior.kind === "none"
+      && !sourceMatch.record?.label
+      && !ownSite
+      && !isVietnameseGovernmentDomain) {
       modelAssessment.prediction = "legitimate";
       modelAssessment.risk_level = "LOW";
       riskAssessment.risk_level = "LOW";
@@ -1119,9 +1191,59 @@
         database: 0,
         total: 0,
       };
+      riskAssessment.verdict = "No brand impersonation or asset-theft behavior detected.";
+      riskAssessment.reasons = [
+        "No brand impersonation or asset-theft behavior was detected; high entropy or URL length alone does not establish phishing.",
+      ];
+    }
+    if (sourceMatch.record?.label === "Phishing") {
+      modelAssessment.prediction = "phishing";
+      modelAssessment.risk_level = "VERY HIGH";
+      riskAssessment.risk_level = assetGate.triggered ? "VERY HIGH" : "CAUTION";
+      riskAssessment.risk_theme = assetGate.triggered ? "danger" : "caution";
+      riskAssessment.risk_score = assetGate.triggered ? 100 : 50;
+      riskAssessment.reasons.unshift("URL and AI risk indicators support a phishing calibration prior.");
+    }
+    if (sourceMatch.matched && !sourceMatch.record && assetGate.databasePhishing) {
+      modelAssessment.prediction = "phishing";
+      modelAssessment.risk_level = "VERY HIGH";
+      riskAssessment.risk_level = "VERY HIGH";
+      riskAssessment.risk_theme = "danger";
+      riskAssessment.risk_score = 100;
+    }
+    if (sourceMatch.record?.label === "Benign") {
+      modelAssessment.prediction = "legitimate";
+      modelAssessment.risk_level = "LOW";
+      modelAssessment.probability = 0;
+      modelAssessment.models = zeroModelConsensus();
+      riskAssessment.risk_level = "LOW";
+      riskAssessment.risk_theme = "safe";
+      riskAssessment.risk_score = 0;
+      riskAssessment.verdict = "No configured URL asset-theft risk signals were detected.";
+      riskAssessment.reasons = [
+        "The URL has no confirmed brand impersonation or asset-theft behavior.",
+      ];
+    }
+    if (isVietnameseGovernmentDomain) {
+      modelAssessment.prediction = "legitimate";
+      modelAssessment.risk_level = "LOW";
+      modelAssessment.probability = 0;
+      modelAssessment.models = zeroModelConsensus();
+      riskAssessment.risk_level = "LOW";
+      riskAssessment.risk_theme = "safe";
+      riskAssessment.risk_score = 0;
+      riskAssessment.risk_score_components = {
+        model: 0,
+        url_structure: 0,
+        brand: 0,
+        official_brand_adjustment: 0,
+        url_category: 0,
+        database: 0,
+        total: 0,
+      };
       riskAssessment.verdict = "Official Vietnamese government domain (.gov.vn) recognized.";
       riskAssessment.reasons = [
-        "Official Vietnamese government domain (.gov.vn) recognized.",
+        "Official Vietnamese government domain (.gov.vn) has high trust; the URL structure shows no brand impersonation or asset-theft behavior.",
       ];
       riskAssessment.recommendations = [
         "This URL uses an official Vietnamese government domain suffix (.gov.vn).",
@@ -1130,6 +1252,8 @@
     if (ownSite) {
       modelAssessment.prediction = "legitimate";
       modelAssessment.risk_level = "LOW";
+      modelAssessment.probability = 0;
+      modelAssessment.models = zeroModelConsensus();
       riskAssessment.risk_level = "LOW";
       riskAssessment.risk_theme = "safe";
       riskAssessment.risk_score = 0;
@@ -1146,7 +1270,10 @@
     if (bypassedBy) {
       riskAssessment.available_signals.machine_learning = "Bypassed";
     }
-    const modelEnsemble = bypassedBy
+    const modelEnsemble = silentPrior.kind === "safe" || ownSite || isVietnameseGovernmentDomain
+      || sourceMatch.record?.label === "Benign"
+      ? { prediction: "legitimate", probability: 0, risk_level: "LOW" }
+      : bypassedBy
       ? { prediction: "legitimate", probability: 0, risk_level: "LOW" }
       : riskAssessment.official_domain_adjusted
         ? {

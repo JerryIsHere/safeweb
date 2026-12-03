@@ -8,11 +8,11 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap&subset=vietnamese" rel="stylesheet">
-    <link rel="stylesheet" href="static/style.css?v=2.4.1">
-    <script src="static/translations.js?v=2.4.1" defer></script>
-    <script src="static/browser-model.js?v=2.4.1" defer></script>
-    <script src="static/web-inspection.js?v=2.4.1" defer></script>
-    <script src="static/script.js?v=2.4.1" defer></script>
+    <link rel="stylesheet" href="static/style.css?v=v3-pipeline">
+    <script src="static/translations.js?v=v3-pipeline" defer></script>
+    <script src="static/browser-model.js?v=v3-pipeline" defer></script>
+    <script src="static/web-inspection.js?v=v3-pipeline" defer></script>
+    <script src="static/script.js?v=v3-pipeline" defer></script>
   </head>
   <body>
     <header class="topbar">
@@ -66,14 +66,14 @@
             <p class="normalized-note" id="normalized-note" hidden></p>
             <details class="contract-panel">
               <summary data-i18n="contractTitle">Phạm vi xác minh</summary>
-              <p data-i18n="contractLocal">Chế độ cục bộ kiểm tra cấu trúc URL, cơ sở dữ liệu tham chiếu và bốn mô hình học máy. Không gửi yêu cầu ra ngoài.</p>
-              <label class="contract-toggle"><input id="live-inspection-toggle" type="checkbox"><span data-i18n="contractLive">Bật kiểm tra DNS, chuyển hướng, siêu dữ liệu và ảnh chụp; URL sẽ được chia sẻ với dịch vụ tra cứu.</span></label>
+              <p data-i18n="contractLocal">Chế độ cục bộ kiểm tra cấu trúc URL, tri thức nền và ba mô hình học máy.</p>
+              <label class="contract-toggle"><input id="live-inspection-toggle" type="checkbox" checked><span data-i18n="contractLive">Kiểm tra DNS và khả năng truy cập trực tuyến mặc định. Nếu mất mạng, phân tích tiếp tục ở chế độ ngoại tuyến.</span></label>
             </details>
             <p class="form-message" id="form-message" role="status" aria-live="polite"></p>
             <ol class="scan-progress" id="scan-progress" hidden aria-live="polite">
-              <li data-step="database" data-i18n="scanDatabase">Chuẩn hóa URL và đối chiếu cơ sở dữ liệu tham chiếu</li>
-              <li data-step="live" data-i18n="scanLive">Kiểm tra DNS và phân tích chuyển hướng</li>
-              <li data-step="model" data-i18n="scanModel">Đánh giá các mô hình và chuẩn bị bản xem trước</li>
+              <li data-step="database" data-i18n="scanDatabase">Kiểm tra tồn tại và khả năng truy cập DNS</li>
+              <li data-step="live" data-i18n="scanLive">Phân tích tri thức nền và cấu trúc thương hiệu</li>
+              <li data-step="model" data-i18n="scanModel">Đánh giá hội đồng 3 mô hình và cổng chiếm đoạt tài sản</li>
             </ol>
             <div class="method-note">
               <span class="note-index" data-i18n="scopeLabel">PHẠM VI</span>
@@ -91,10 +91,9 @@
               </div>
             </div>
             <div class="scan-layers-stack">
-              <div class="scan-layer layer-one"><span>01</span><strong data-i18n="scanLayerDatabase">TRA CỨU CSDL &amp; .GOV.VN</strong><i>●</i></div>
-              <div class="scan-layer layer-two"><span>02</span><strong data-i18n="scanLayerFeatures">CHỐNG GIẢ MẠO CÔNG TY &amp; 55 ĐẶC TRƯNG</strong><i>●</i></div>
-              <div class="scan-layer layer-three"><span>03</span><strong data-i18n="scanLayerModels">HỘI ĐỒNG 4 MÔ HÌNH · GB / RF / SVM / LR</strong><i>●</i></div>
-              <div class="scan-layer layer-four"><span>04</span><strong data-i18n="scanLayerInspection">KIỂM TRA DNS &amp; SIÊU DỮ LIỆU</strong><i>●</i></div>
+              <div class="scan-layer layer-one"><span>01</span><strong data-i18n="scanLayerDatabase">KIỂM TRA TỒN TẠI &amp; KẾT NỐI</strong><i>●</i></div>
+              <div class="scan-layer layer-two"><span>02</span><strong data-i18n="scanLayerFeatures">CHỐNG GIẢ MẠO THƯƠNG HIỆU &amp; 55 ĐẶC TRƯNG</strong><i>●</i></div>
+              <div class="scan-layer layer-three"><span>03</span><strong data-i18n="scanLayerModels">HỘI ĐỒNG 3 MÔ HÌNH AI · GB / RF / LR</strong><i>●</i></div>
             </div>
             <div class="visual-caption"><span class="visual-pulse"></span><span data-i18n="visualCaption">BẢO MẬT NHIỀU LỚP · ƯU TIÊN RIÊNG TƯ</span></div>
           </div>

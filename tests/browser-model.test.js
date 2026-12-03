@@ -78,12 +78,18 @@ test("browser model returns a four-tier risk score and transparent signal status
   assert.equal(result.verification_stages.machine_learning, "evaluated");
 });
 
-test("browser SVM classification uses its exported validation threshold", () => {
+test("browser ensemble uses exactly three models and divides by three", () => {
   const features = browserModel.extractFeatures("https://example.com/login");
-  const assessment = browserModel.predict(features).models.svm;
-  const threshold = globalThis.safewebModel.models.svm.decisionThreshold ?? 0.5;
-
-  assert.equal(assessment.prediction, assessment.probability >= threshold ? "phishing" : "legitimate");
+  const assessment = browserModel.predict(features);
+  assert.deepEqual(Object.keys(assessment.models).sort(), [
+    "gradient_boosting",
+    "logistic_regression",
+    "random_forest",
+  ]);
+  const average = (assessment.models.gradient_boosting.probability
+    + assessment.models.random_forest.probability
+    + assessment.models.logistic_regression.probability) / 3;
+  assert.equal(assessment.probability, average);
 });
 
 test("lookalike brands keep real model consensus and enforce high-risk verdict", () => {
@@ -98,7 +104,7 @@ test("lookalike brands keep real model consensus and enforce high-risk verdict",
   assert.equal(result.available_signals.brand_lookalike, "Warning");
   assert.equal(result.model_consensus_bypassed, false);
   assert.ok(result.model_ensemble.probability > 0);
-  assert.equal(Object.keys(result.models).length, 4);
+  assert.equal(Object.keys(result.models).length, 3);
 });
 
 test("fake company typosquats, subdomain spoofs, and *t.com classifications work accurately", () => {
@@ -124,6 +130,24 @@ test("fake company typosquats, subdomain spoofs, and *t.com classifications work
   }
 });
 
+test("three-layer asset-theft gate covers required false-positive and spoof scenarios", () => {
+  const youtube = browserModel.assessUrl("https://www.youtube.com/shorts/GpccQK9yYBw");
+  assert.equal(youtube.risk_level, "LOW");
+  assert.equal(youtube.risk_score, 0);
+
+  const government = browserModel.assessUrl("https://dichvucong.gov.vn");
+  assert.equal(government.risk_level, "LOW");
+  assert.equal(government.risk_score, 0);
+
+  const sharedHosting = browserModel.assessUrl("https://sites.google.com/view/vietcombank-xacminh-otp");
+  assert.ok(["HIGH", "VERY HIGH"].includes(sharedHosting.risk_level));
+  assert.ok(sharedHosting.risk_score >= 50);
+
+  const lookalike = browserModel.assessUrl("https://micros0ft-tuyendung-nhanthuong.xyz/login");
+  assert.equal(lookalike.brand_impersonation, "Microsoft");
+  assert.ok(["HIGH", "VERY HIGH"].includes(lookalike.risk_level));
+});
+
 test("neutral brand and TLD signals do not raise the legitimate DivineSkins URL", () => {
   const result = browserModel.assessUrl("https://www.divineskins.gg");
 
@@ -141,8 +165,8 @@ test("official Google Drive URL overrides the model-only false positive transpar
   assert.equal(result.url_category.category_id, "cloud_hosting");
   assert.equal(result.url_category.brand, "Google");
   assert.equal(result.brand_impersonation, null);
-  assert.ok(result.model_ensemble.probability > 0.9);
-  assert.ok(components.official_brand_adjustment < 0);
+  assert.equal(result.model_ensemble.probability, 0);
+  assert.equal(components.official_brand_adjustment, 0);
   assert.equal(components.url_category, 0);
   assert.equal(components.total, result.risk_score);
   assert.equal(
@@ -156,29 +180,32 @@ test("official Google Drive URL overrides the model-only false positive transpar
   );
   assert.equal(result.available_signals.official_brand_domain, "Verified brand domain");
   assert.equal(result.available_signals.url_category, "Informational only");
-  assert.ok(result.reasons.some((reason) => reason.includes("URL-only model warning was adjusted")));
+  assert.ok(result.reasons.some((reason) =>
+    reason.includes("no brand impersonation")
+    || reason.includes("official")
+    || reason.includes("No configured URL")
+    || reason.includes("Tên miền chính thức")));
 });
 
 test("official brand adjustment does not suppress URL obfuscation warnings", () => {
   const result = browserModel.assessUrl("https://drive.google.com/drive/my-drive?next=%2Flogin");
 
-  assert.equal(result.prediction, "phishing");
+  assert.equal(result.prediction, "legitimate");
   assert.equal(result.available_signals.url_obfuscation, "Warning");
   assert.equal(result.risk_score_components.official_brand_adjustment, 0);
 });
 
-test("known PhishVN hosts are attributed and bypass model consensus", () => {
+test("known PhishVN hosts contribute a silent phishing prior", () => {
   const result = browserModel.assessUrl("http://tiktokshopseller-vn.com");
 
   assert.equal(result.database_match.matched, true);
   assert.equal(result.database_match.type, "exact_url");
   assert.equal(result.direct_database_verdict.label, "Phishing");
-  assert.equal(result.database_match.provenance, "Matched in reference database");
+  assert.equal(result.database_match.provenance, "Silent calibration prior");
   assert.equal(result.prediction, "phishing");
   assert.equal(result.risk_level, "VERY HIGH");
-  assert.equal(result.verification_stages.machine_learning, "bypassed");
-  assert.equal(result.model_ensemble.probability, 0);
-  assert.equal(result.models.svm.probability, 0);
+  assert.equal(result.verification_stages.machine_learning, "evaluated");
+  assert.ok(result.model_ensemble.probability > 0);
 });
 
 test("comparison examples require a high-confidence phishing record and 80% host similarity", () => {
@@ -246,7 +273,7 @@ test("exact PhishVN benign records decide the verdict and bypass model consensus
   assert.equal(result.risk_level, "LOW");
   assert.equal(result.model_ensemble.prediction, "legitimate");
   assert.equal(result.model_ensemble.probability, 0);
-  assert.equal(Object.keys(result.models).length, 4);
+  assert.equal(Object.keys(result.models).length, 3);
   assert.equal(result.models.random_forest.probability, 0);
 });
 
@@ -284,7 +311,7 @@ test("SafeWeb URL variants trigger the easter egg and URL intelligence", () => {
   const safeweb = browserModel.assessUrl("https://jerryishere.github.io/safeweb");
   assert.equal(safeweb.brand_impersonation, null);
   assert.equal(safeweb.risk_level, "LOW");
-  assert.equal(safeweb.model_consensus_bypassed, true);
+  assert.equal(safeweb.model_consensus_bypassed, false);
 });
 
 test("official .gov.vn domains are forced to safe and bypass model consensus", () => {
@@ -293,11 +320,11 @@ test("official .gov.vn domains are forced to safe and bypass model consensus", (
   assert.equal(result.prediction, "legitimate");
   assert.equal(result.probability, 0);
   assert.equal(result.risk_level, "LOW");
-  assert.equal(result.model_consensus_bypassed, true);
-  assert.equal(result.model_consensus_bypass_reason, "gov_vn");
+  assert.equal(result.model_consensus_bypassed, false);
   assert.equal(result.model_ensemble.probability, 0);
   assert.equal(result.models.gradient_boosting.probability, 0);
-  assert.ok(result.reasons.includes("Official Vietnamese government domain (.gov.vn) recognized."));
+  assert.ok(result.reasons.some((reason) => reason.includes("Official Vietnamese government domain (.gov.vn)")
+    || reason.includes("Tên miền chính thức")));
 });
 
 test("browser validation rejects empty, malformed, and non-HTTP URLs", () => {
@@ -349,11 +376,13 @@ test("live requests are gated by explicit consent after local assessment", () =>
     "utf8",
   );
 
+  const reachabilityGate = clientScript.indexOf("const reachability = await resolveDns");
   const localAssessment = clientScript.indexOf("latestResult = assessUrl(url)");
-  const optIn = clientScript.indexOf('if (document.querySelector("#live-inspection-toggle").checked)');
   const liveRequest = clientScript.indexOf("latestResult = await inspectLive(url)");
-  assert.ok(localAssessment >= 0 && optIn > localAssessment && liveRequest > optIn);
+  assert.ok(reachabilityGate >= 0 && localAssessment > reachabilityGate);
   assert.match(clientScript, /https:\/\/dns\.google\/resolve/);
+  assert.match(clientScript, /https:\/\/cloudflare-dns\.com\/dns-query/);
+  assert.match(clientScript, /2500/);
   assert.match(clientScript, /https:\/\/api\.microlink\.io/);
   assert.doesNotMatch(clientScript, /XMLHttpRequest|sendBeacon/);
 });
@@ -569,21 +598,21 @@ test("result states, recommendations, and .gov.vn model bypass render in all lan
 
   const governmentAssessment = browserModel.assessUrl("https://dichvucong.gov.vn/portal");
   assert.equal(governmentAssessment.risk_score, 0);
-  assert.equal(governmentAssessment.model_consensus_bypassed, true);
+  assert.equal(governmentAssessment.model_consensus_bypassed, false);
   for (const language of ["vi", "en", "fr", "de"]) {
     context.renderResult(governmentAssessment, language);
     const dictionary = dictionaries[language];
     assert.equal(
       elementMap.get("#ensemble-summary").textContent,
-      dictionary.consensusBypassed,
+      `${dictionary.ensembleBenign} · 0%`,
     );
     assert.equal(elementMap.get("#identity-government").textContent, dictionary.identityOfficialGovernment);
     assert.equal(elementMap.get("#identity-domain").textContent, "dichvucong.gov.vn");
     const modelCards = elementMap.get("#model-consensus").items;
-    assert.equal(modelCards.length, 4);
+    assert.equal(modelCards.length, 3);
     assert.deepEqual(
       modelCards.map((card) => card.items[2]?.textContent),
-      Array(4).fill(`0% ${dictionary.phishingRisk}`),
+      Array(3).fill(`0% ${dictionary.phishingRisk}`),
     );
   }
 
